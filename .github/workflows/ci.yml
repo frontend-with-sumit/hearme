@@ -32,6 +32,20 @@ jobs:
       HMAC_KEY_V1: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY= # gitleaks:allow
       CURRENT_KEK_VERSION: v1
       CURRENT_HMAC_KEY_VERSION: v1
+      # Dummy provider values (spec 0004, AC-16) so the built app boots; the
+      # real ones live only in Vercel and in the preview Playwright job.
+      RAZORPAY_KEY_ID: rzp_test_ci_dummy # gitleaks:allow
+      RAZORPAY_KEY_SECRET: ci_dummy_secret
+      RAZORPAY_WEBHOOK_SECRET: ci_dummy_webhook_secret
+      GOOGLE_CLIENT_ID: ci-dummy.apps.googleusercontent.com # gitleaks:allow
+      GOOGLE_CLIENT_SECRET: ci_dummy_google_secret
+      INNGEST_EVENT_KEY: ci_dummy_event_key
+      INNGEST_SIGNING_KEY: signkey-test-ci00dummy # gitleaks:allow
+      RESEND_API_KEY: re_ci_dummy # gitleaks:allow
+      RESEND_FROM_EMAIL: onboarding@resend.dev
+      APP_BASE_URL: http://localhost:3000
+      # Real Postgres tests (the parallel holds scenario) run against this service.
+      TEST_DATABASE_URL: postgresql://hearme:hearme@localhost:5432/hearme
     steps:
       - uses: actions/checkout@v4
         with:

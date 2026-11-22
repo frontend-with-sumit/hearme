@@ -15,7 +15,7 @@ _These are recommendations to keep the build orderly, not requirements. Skip any
 | 2 | Coding standards & tooling | Foundation | done |
 | 3 | Data model | Foundation | done |
 | 4 | Design system & UI foundation | Foundation | done |
-| 5 | Core booking thread | Slice 1 | planned |
+| 5 | Core booking thread | Slice 1 | in-progress |
 | 6 | Service terms & legal content | Slice 2 | planned |
 | 9 | Booking step 1: Session | Slice 2 | planned |
 | 10 | Booking step 2: Date & time | Slice 2 | planned |
@@ -95,10 +95,20 @@ Spec [0003](../specs/0003-design-system-ui-foundation/index.md) · code in `src/
 
 One real booking through every layer (database, server, Razorpay, Google, email, UI). This is the walking skeleton; nothing later starts until it runs on a deployed preview.
 
-### 5. Core booking thread · needs a decision
+### 5. Core booking thread · in-progress
 The thinnest real booking, end to end, which doubles as the walking skeleton: pick one seeded slot, enter a name and email, pay in Razorpay test mode, get confirmed on the verified webhook, with a calendar event, a Meet link and a plain confirmation email. Narrow, but nothing faked.
 **Done when:** on a deployed preview, a test payment turns a held slot into a CONFIRMED booking exactly once (webhook verified and deduplicated), a second attempt at the same slot is rejected by the database, and a calendar event with a Meet link plus a confirmation email arrive.
-- [ ] Design it (spec): `/architect core booking thread`
+- [x] Design it (spec): `/architect core booking thread`
+- [ ] Build it: `/develop core booking thread`
+  - [x] A held slot with a real Razorpay order: deps and env, stale hold expiry and single insert hold, logger, slot generator, PaymentProvider, `/book` and `startBooking` (AC-1, 2, 3, 4, 16)
+  - [ ] Pay, verify, confirm: checkout launcher, status page, signed webhook with dedup, retry gate and late payment refund, Vitest suite (AC-3, 5, 6, 7, 8, 9, 13)
+  - [ ] Calendar and email follow up: Google CLI and adapter, Resend adapter, Inngest function with capped retries (AC-10, 11, 12, 14)
+  - [ ] Deployed preview and proof: stable alias, Neon branch, bypass, provider setup, real checkout Playwright run, privacy and migration checks (AC-15, 17)
+- [ ] Verify it: `/check verify core booking thread`
+- [ ] Test it: `/test core booking thread`
+- [ ] Review it (fresh model): `/check review core booking thread`
+- [ ] Document it: `/document core booking thread`
+Spec [0004](../specs/0004-core-booking-thread/index.md) · code in `src/booking/`, `src/shared/`, `src/app/book/`
 
 ## Slice 2: Complete booking flow
 

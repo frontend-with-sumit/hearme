@@ -1,0 +1,175 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import type { PrismaClient } from "../generated/prisma/client";
+import { createBookingHold } from "../shared/booking";
+import { encryptField, hmacEmail } from "../shared/encryption";
+import { log } from "../shared/logger";
+import type { PaymentProvider } from "../shared/payments/payment-provider";
+import type { Result } from "../shared/result";
+import { findSlot, generateSlots } from "./slots";
+
+/// The server side of "submit the /book form" (spec 0004, AC-1 to AC-4): validate,
+/// hold the slot in one insert with the encrypted contact details, create the
+/// Razorpay Order and its Payment row, and free the slot again if the order
+/// cannot be created. Dependencies are passed in so tests can use a fake
+/// payment provider and a real database.
+
+/// Placeholder consent version until item 6 adds the real wording.
+export const TRACER_CONSENT_VERSION = "tracer-0";
+const DEFAULT_TIME_ZONE = "Asia/Kolkata";
+
+export type StartBookingInput = {
+  slotStart: string;
+  preferredName: string;
+  email: string;
+  timeZone: string;
+};
+
+export type StartBookingError =
+  | { kind: "INVALID_INPUT"; fieldErrors: Record<string, string> }
+  | { kind: "SLOT_TAKEN" }
+  | { kind: "PAYMENT_UNAVAILABLE" };
+
+export type StartBookingDeps = {
+  db: PrismaClient;
+  payments: PaymentProvider;
+  now: () => Date;
+};
+
+function isValidTimeZone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const inputSchema = z.object({
+  slotStart: z.iso.datetime({ message: "Choose a time" }),
+  preferredName: z
+    .string()
+    .trim()
+    .min(1, "Enter the name you would like to be called")
+    .max(80, "Use 80 characters or fewer"),
+  email: z
+    .string()
+    .trim()
+    .max(254, "Use 254 characters or fewer")
+    .pipe(z.email("Enter a valid email address")),
+  // A bad zone falls back to IST instead of blocking the booking.
+  timeZone: z
+    .string()
+    .transform((value) => (isValidTimeZone(value) ? value : DEFAULT_TIME_ZONE)),
+});
+
+/// Holds the slot and creates the payment order. On success the caller sends the
+/// visitor to /booking/<joinToken>?pay=1.
+export async function startBooking(
+  rawInput: StartBookingInput,
+  deps: StartBookingDeps,
+): Promise<Result<{ joinToken: string }, StartBookingError>> {
+  const parsed = inputSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    const fieldErrors = Object.fromEntries(
+      parsed.error.issues.map((issue) => [
+        String(issue.path[0]),
+        issue.message,
+      ]),
+    );
+    return { ok: false, error: { kind: "INVALID_INPUT", fieldErrors } };
+  }
+  const input = parsed.data;
+  const { db, payments } = deps;
+  const now = deps.now();
+
+  const sessionType = await db.sessionType.findFirst({
+    where: { isBookable: true },
+    orderBy: { sortOrder: "asc" },
+  });
+  const policy = await db.cancellationPolicy.findFirst({
+    where: { effectiveFrom: { lte: now } },
+    orderBy: { effectiveFrom: "desc" },
+  });
+  const availability = await db.availabilitySettings.findFirst();
+  if (!sessionType || !policy || !availability) {
+    // Missing seed data is a setup error, not something a visitor can fix.
+    throw new Error("Seed data is missing: run the database seed");
+  }
+
+  const slot = findSlot(
+    generateSlots(now, sessionType.durationMinutes),
+    new Date(input.slotStart),
+  );
+  if (!slot) {
+    return {
+      ok: false,
+      error: {
+        kind: "INVALID_INPUT",
+        fieldErrors: { slotStart: "Choose one of the listed times" },
+      },
+    };
+  }
+
+  const bookingId = randomUUID();
+  const hold = await createBookingHold(
+    {
+      id: bookingId,
+      clientName: encryptField(input.preferredName, bookingId, "clientName"),
+      clientEmail: encryptField(input.email, bookingId, "clientEmail"),
+      emailLookupHmac: hmacEmail(input.email),
+      sessionTypeId: sessionType.id,
+      cancellationPolicyId: policy.id,
+      priceInPaise: sessionType.priceInPaise,
+      gstRatePercent: sessionType.gstRatePercent,
+      timeZone: input.timeZone,
+      consentVersion: TRACER_CONSENT_VERSION,
+      startsAt: slot.startsAt,
+      endsAt: slot.endsAt,
+      holdExpiresAt: new Date(
+        now.getTime() + availability.holdLengthMinutes * 60_000,
+      ),
+    },
+    db,
+  );
+  if (!hold.ok) {
+    if (hold.error.kind === "SLOT_TAKEN") {
+      return { ok: false, error: { kind: "SLOT_TAKEN" } };
+    }
+    throw new Error("Generated slot has an invalid range");
+  }
+
+  const order = await payments.createOrder(
+    {
+      amountInPaise: sessionType.priceInPaise,
+      currency: "INR",
+      receipt: bookingId,
+    },
+    `order-${bookingId}`,
+  );
+  if (!order.ok) {
+    // Free the slot at once instead of leaving it held for the full hold time.
+    await db.booking.update({
+      where: { id: bookingId },
+      data: { status: "CANCELLED", cancelledBy: "SYSTEM", cancelledAt: now },
+    });
+    log.warn("order creation failed, hold cancelled", {
+      bookingId,
+      kind: order.error.kind,
+      code: order.error.code,
+    });
+    return { ok: false, error: { kind: "PAYMENT_UNAVAILABLE" } };
+  }
+
+  await db.payment.create({
+    data: {
+      bookingId,
+      razorpayOrderId: order.value.orderId,
+      amountInPaise: sessionType.priceInPaise,
+      status: "CREATED",
+      idempotencyKey: `order-${bookingId}`,
+    },
+  });
+  log.info("booking held", { bookingId });
+  return { ok: true, value: { joinToken: hold.value.joinToken } };
+}

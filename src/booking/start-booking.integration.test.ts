@@ -1,0 +1,233 @@
+import { PrismaPg } from "@prisma/adapter-pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { PrismaClient } from "../generated/prisma/client";
+import type { PaymentProvider } from "../shared/payments/payment-provider";
+import { generateSlots } from "./slots";
+import { startBooking } from "./start-booking";
+import type { StartBookingDeps } from "./start-booking";
+
+/// Real Postgres tests for startBooking (spec 0004, AC-1 to AC-4), with a fake
+/// payment provider. Runs only when TEST_DATABASE_URL is set (see
+/// booking.integration.test.ts).
+
+const url = process.env.TEST_DATABASE_URL;
+const KEY = Buffer.alloc(32, 7).toString("base64");
+
+describe.skipIf(!url)("startBooking on real Postgres", () => {
+  let db: PrismaClient;
+  let now: Date;
+  const bookingIds: string[] = [];
+
+  beforeAll(async () => {
+    Object.assign(process.env, {
+      DATABASE_URL: url,
+      DIRECT_URL: url,
+      CURRENT_KEK_VERSION: "v1",
+      CURRENT_HMAC_KEY_VERSION: "v1",
+      KEK_V1: KEY,
+      HMAC_KEY_V1: KEY,
+      RAZORPAY_KEY_ID: "k",
+      RAZORPAY_KEY_SECRET: "k",
+      RAZORPAY_WEBHOOK_SECRET: "k",
+      GOOGLE_CLIENT_ID: "k",
+      GOOGLE_CLIENT_SECRET: "k",
+      INNGEST_EVENT_KEY: "k",
+      INNGEST_SIGNING_KEY: "k",
+      RESEND_API_KEY: "k",
+      RESEND_FROM_EMAIL: "a@b.co",
+      APP_BASE_URL: "http://localhost:3000",
+    });
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+    // Idempotent seed rows, as prisma/seed.ts does.
+    if ((await db.sessionType.count()) === 0) {
+      await db.sessionType.create({
+        data: {
+          name: "30 minute session",
+          durationMinutes: 30,
+          priceInPaise: 150000,
+          gstRatePercent: 18,
+        },
+      });
+    }
+    if ((await db.availabilitySettings.count()) === 0) {
+      await db.availabilitySettings.create({
+        data: {
+          weeklyHours: {},
+          blockedDates: [],
+          bufferMinutes: 15,
+          minNoticeMinutes: 60,
+          bookingWindowDays: 30,
+          maxPerDay: 4,
+          holdLengthMinutes: 10,
+          busyCalendarIds: [],
+        },
+      });
+    }
+    if ((await db.cancellationPolicy.count()) === 0) {
+      await db.cancellationPolicy.create({
+        data: { effectiveFrom: new Date(0), rules: {} },
+      });
+    }
+    // A random "today" far ahead keeps runs apart from each other and from dev data.
+    now = new Date(
+      Date.UTC(2100, 0, 1) + Math.floor(Math.random() * 3000) * 86_400_000,
+    );
+  });
+
+  afterAll(async () => {
+    if (db) {
+      await db.payment.deleteMany({ where: { bookingId: { in: bookingIds } } });
+      await db.booking.deleteMany({ where: { id: { in: bookingIds } } });
+      await db.$disconnect();
+    }
+  });
+
+  const okPayments = (): PaymentProvider => ({
+    createOrder: vi.fn(async (input) => ({
+      ok: true as const,
+      value: { orderId: `order_${input.receipt}` },
+    })),
+    refund: vi.fn(),
+  });
+
+  const deps = (payments: PaymentProvider): StartBookingDeps => ({
+    db,
+    payments,
+    now: () => now,
+  });
+
+  const slot = (index: number) =>
+    generateSlots(now, 30)[index].startsAt.toISOString();
+
+  const form = (index: number) => ({
+    slotStart: slot(index),
+    preferredName: "Asha Verma",
+    email: "asha@example.com",
+    timeZone: "Asia/Kolkata",
+  });
+
+  it("holds the slot, stores encrypted contact details and creates the order and Payment row", async () => {
+    const payments = okPayments();
+
+    const result = await startBooking(form(0), deps(payments));
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const booking = await db.booking.findUniqueOrThrow({
+      where: { joinToken: result.value.joinToken },
+      include: { payments: true },
+    });
+    bookingIds.push(booking.id);
+    expect(booking.status).toBe("HELD");
+    expect(booking.holdExpiresAt?.getTime()).toBe(now.getTime() + 10 * 60_000);
+    expect(booking.emailLookupHmac).toBeTruthy();
+    // No plaintext name or email in the row (AC-3).
+    expect(JSON.stringify(booking)).not.toMatch(/Asha|asha@example/);
+    expect(booking.payments).toMatchObject([
+      {
+        razorpayOrderId: `order_${booking.id}`,
+        status: "CREATED",
+        amountInPaise: booking.priceInPaise,
+        idempotencyKey: `order-${booking.id}`,
+      },
+    ]);
+    expect(payments.createOrder).toHaveBeenCalledWith(
+      {
+        amountInPaise: booking.priceInPaise,
+        currency: "INR",
+        receipt: booking.id,
+      },
+      `order-${booking.id}`,
+    );
+  });
+
+  it("rejects a second attempt at a held slot as SLOT_TAKEN, writing no extra row and creating no order", async () => {
+    const first = await startBooking(form(1), deps(okPayments()));
+    expect(first.ok).toBe(true);
+    const before = await db.booking.count();
+    const payments = okPayments();
+
+    const second = await startBooking(form(1), deps(payments));
+
+    expect(second).toEqual({ ok: false, error: { kind: "SLOT_TAKEN" } });
+    expect(await db.booking.count()).toBe(before);
+    expect(payments.createOrder).not.toHaveBeenCalled();
+    const held = await db.booking.findMany({ where: { status: "HELD" } });
+    bookingIds.push(...held.map((b) => b.id));
+  });
+
+  it("cancels the hold at once when the order cannot be created, freeing the slot", async () => {
+    const failing: PaymentProvider = {
+      createOrder: vi.fn(async () => ({
+        ok: false as const,
+        error: { kind: "RETRYABLE" as const, message: "down" },
+      })),
+      refund: vi.fn(),
+    };
+
+    const result = await startBooking(form(2), deps(failing));
+
+    expect(result).toEqual({
+      ok: false,
+      error: { kind: "PAYMENT_UNAVAILABLE" },
+    });
+    const cancelled = await db.booking.findFirstOrThrow({
+      where: { status: "CANCELLED", cancelledBy: "SYSTEM" },
+      orderBy: { createdAt: "desc" },
+    });
+    bookingIds.push(cancelled.id);
+    expect(cancelled.cancelledAt).toBeInstanceOf(Date);
+    // The slot is free again.
+    const retry = await startBooking(form(2), deps(okPayments()));
+    expect(retry.ok).toBe(true);
+    const held = await db.booking.findMany({ where: { status: "HELD" } });
+    bookingIds.push(...held.map((b) => b.id));
+  });
+
+  it("rejects a time that is not a generated slot and bad fields, writing nothing", async () => {
+    const before = await db.booking.count();
+
+    const notASlot = await startBooking(
+      { ...form(0), slotStart: "2100-01-01T04:45:00.000Z" },
+      deps(okPayments()),
+    );
+    const badFields = await startBooking(
+      { ...form(0), preferredName: "  ", email: "nope" },
+      deps(okPayments()),
+    );
+
+    expect(notASlot).toMatchObject({
+      ok: false,
+      error: {
+        kind: "INVALID_INPUT",
+        fieldErrors: { slotStart: expect.any(String) },
+      },
+    });
+    expect(badFields).toMatchObject({
+      ok: false,
+      error: {
+        kind: "INVALID_INPUT",
+        fieldErrors: {
+          preferredName: expect.any(String),
+          email: expect.any(String),
+        },
+      },
+    });
+    expect(await db.booking.count()).toBe(before);
+  });
+
+  it("falls back to Asia/Kolkata for an unknown time zone", async () => {
+    const result = await startBooking(
+      { ...form(3), timeZone: "Mars/Olympus" },
+      deps(okPayments()),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const booking = await db.booking.findUniqueOrThrow({
+      where: { joinToken: result.value.joinToken },
+    });
+    bookingIds.push(booking.id);
+    expect(booking.timeZone).toBe("Asia/Kolkata");
+  });
+});
