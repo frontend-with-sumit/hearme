@@ -77,6 +77,16 @@ function pgErrorCode(error: unknown): string | undefined {
       return metaCode;
     }
   }
+  // A DriverAdapterError thrown straight from the adapter (for example a
+  // serialization failure on a SERIALIZABLE transaction) carries the Postgres
+  // code on its own `cause`, with no Prisma meta wrapper.
+  const cause = (error as { cause?: unknown }).cause;
+  if (typeof cause === "object" && cause !== null) {
+    const originalCode = (cause as { originalCode?: unknown }).originalCode;
+    if (typeof originalCode === "string") {
+      return originalCode;
+    }
+  }
   const code = (error as { code?: unknown }).code;
   return typeof code === "string" ? code : undefined;
 }

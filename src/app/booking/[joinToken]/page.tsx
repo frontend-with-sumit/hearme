@@ -1,0 +1,179 @@
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
+
+import { CheckoutLauncher } from "@/booking/checkout-launcher";
+import { deriveBookingView } from "@/booking/booking-view";
+import { StatusRefresher } from "@/booking/status-refresher";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { getDb } from "@/shared/db";
+import { getEnv } from "@/shared/env";
+
+export const metadata = {
+  title: "Your session · HearMe",
+  robots: { index: false },
+};
+
+const formatIn = (timeZone: string, date: Date) =>
+  new Intl.DateTimeFormat("en-IN", {
+    timeZone,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(date);
+
+async function Status({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ joinToken: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  // Per request: the state changes as the webhook lands.
+  await connection();
+  const { joinToken } = await params;
+  const query = await searchParams;
+  const db = getDb();
+
+  // Name and email are never selected: this page must not show them.
+  const booking = await db.booking.findUnique({
+    where: { joinToken },
+    select: {
+      id: true,
+      status: true,
+      holdExpiresAt: true,
+      calendarSyncStatus: true,
+      meetLink: true,
+      timeZone: true,
+      payments: {
+        select: { razorpayOrderId: true },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+      },
+    },
+  });
+  if (!booking) {
+    notFound();
+  }
+  const [range] = await db.$queryRaw<{ startsAt: Date }[]>`
+    SELECT lower("timeRange") AS "startsAt" FROM "Booking" WHERE "id" = ${booking.id}
+  `;
+
+  const view = deriveBookingView({
+    status: booking.status,
+    holdExpiresAt: booking.holdExpiresAt ?? undefined,
+    calendarSyncStatus: booking.calendarSyncStatus,
+    paidFlag: query.paid === "1",
+    now: new Date(),
+  });
+  const orderId = booking.payments[0]?.razorpayOrderId;
+  const notBooked = view.state === "NOT_BOOKED" || view.state === "HOLD_ENDED";
+
+  return (
+    <Card radius="feature" padding="lg" className="gap-6">
+      <div className="flex flex-col gap-3">
+        {view.state === "CONFIRMED" ? (
+          <StatusBadge tone="success">Confirmed</StatusBadge>
+        ) : notBooked ? (
+          <StatusBadge tone="danger">Not booked</StatusBadge>
+        ) : (
+          <StatusBadge tone="warning">
+            {view.state === "PROCESSING"
+              ? "Processing payment"
+              : "Waiting for payment"}
+          </StatusBadge>
+        )}
+        <h1 className="text-heading-1 font-serif">
+          {view.state === "CONFIRMED"
+            ? "Your session is booked"
+            : notBooked
+              ? "This session is not booked"
+              : "Almost there"}
+        </h1>
+      </div>
+
+      {view.state !== "NOT_BOOKED" && range ? (
+        <dl className="flex flex-col gap-1">
+          <dt className="text-label">When</dt>
+          <dd>{formatIn("Asia/Kolkata", range.startsAt)}</dd>
+          {booking.timeZone !== "Asia/Kolkata" ? (
+            <dd className="text-muted-foreground">
+              {formatIn(booking.timeZone, range.startsAt)}
+            </dd>
+          ) : undefined}
+        </dl>
+      ) : undefined}
+
+      {view.state === "AWAITING_PAYMENT" && orderId && booking.holdExpiresAt ? (
+        <CheckoutLauncher
+          joinToken={joinToken}
+          orderId={orderId}
+          keyId={getEnv().razorpayKeyId}
+          holdExpiresAt={booking.holdExpiresAt.toISOString()}
+          autoOpen={query.pay === "1"}
+        />
+      ) : undefined}
+
+      {view.state === "PROCESSING" ? (
+        <Alert tone="info">
+          We are confirming your payment. This page updates by itself.
+        </Alert>
+      ) : undefined}
+
+      {view.state === "HOLD_ENDED" ? (
+        <Alert tone="warning">
+          This hold has ended. If you paid, we will refund you automatically.
+        </Alert>
+      ) : undefined}
+
+      {view.state === "NOT_BOOKED" ? (
+        <Alert tone="warning">
+          This time was not booked. If you paid, we will refund you
+          automatically.
+        </Alert>
+      ) : undefined}
+
+      {view.state === "CONFIRMED" ? (
+        booking.meetLink ? (
+          <Button asChild size="lg">
+            <a href={booking.meetLink}>Join on Google Meet</a>
+          </Button>
+        ) : booking.calendarSyncStatus === "FAILED" ? (
+          <Alert tone="warning">
+            We could not create your video link yet. We will email it to you.
+          </Alert>
+        ) : (
+          <p className="text-helper text-muted-foreground">
+            Your video link is being prepared.
+          </p>
+        )
+      ) : undefined}
+
+      {notBooked ? (
+        <Button asChild variant="outline" size="lg">
+          <a href="/book">Choose another time</a>
+        </Button>
+      ) : undefined}
+
+      {!view.final ? <StatusRefresher key={view.state} /> : undefined}
+    </Card>
+  );
+}
+
+/// The booking status page (spec 0004, AC-13). Public, protected only by the
+/// unguessable join token; shows no name or email and never writes state.
+export default function BookingPage(props: PageProps<"/booking/[joinToken]">) {
+  return (
+    <div className="mx-auto flex w-full max-w-xl flex-col gap-8 px-6 py-16">
+      <Suspense fallback={<p className="text-muted-foreground">Loading…</p>}>
+        <Status params={props.params} searchParams={props.searchParams} />
+      </Suspense>
+    </div>
+  );
+}

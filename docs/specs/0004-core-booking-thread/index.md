@@ -84,8 +84,8 @@ Adapters (shared layer, each with the typed retryable or terminal error shape fr
 4. Handle only `payment.captured` and `order.paid` (store, mark processed, 200 for any other type). `payment.failed` is stored and acknowledged with no state change, since Razorpay lets the visitor retry on the same Order.
 5. Find `Payment` by `payload.payment.entity.order_id`. Unknown order: log, mark processed, 200.
 6. Open a transaction and lock the `Payment` row. If the amount or currency mismatch: log and stop (AC-9).
-7. If `Payment.razorpayPaymentId` equals the incoming payment id: re run, skip to sending the Inngest event. Otherwise if the booking is `HELD`: set `Payment` `CAPTURED` and `Booking` `CONFIRMED` in this transaction, then send the Inngest event (deterministic id) after commit. Otherwise (booking `EXPIRED`, `CANCELLED`, or `CONFIRMED` by another payment id): refund path (AC-9).
-8. Set `processedAt`. Any retryable failure before this returns 500.
+- [x] 7. If `Payment.razorpayPaymentId` equals the incoming payment id: re run, skip to sending the Inngest event. Otherwise if the booking is `HELD`: set `Payment` `CAPTURED` and `Booking` `CONFIRMED` in this transaction, then send the Inngest event (deterministic id) after commit. Otherwise (booking `EXPIRED`, `CANCELLED`, or `CONFIRMED` by another payment id): refund path (AC-9).
+- [x] 8. Set `processedAt`. Any retryable failure before this returns 500.
 Both route files declare the Node runtime and are dynamic.
 
 **Value sourcing** (every value each action produces, computes, or displays, traced to its source):
@@ -182,8 +182,8 @@ Order follows Tracer Bullet: light the whole pipe with the thinnest real version
 **Milestone 2: Pay, verify, confirm**
 7. Build the Razorpay checkout launcher (client component loading `checkout.js`, opened from the status page with the order id, key id and remaining hold seconds as props, success callback only navigates to `?paid=1`), satisfies **AC-5**
 8. Build `/booking/[joinToken]` with the state views, the "Complete payment" button while `HELD`, and the 2 second, 2 minute refresh loop, satisfies **AC-13**
-9. Build the pure signature verifier and `POST /api/webhooks/razorpay` per the handler order: dedup with the `processedAt` gate, `Payment` row lock, identity then status branching, confirming transaction, amount check, late payment refund (row inserted `PENDING` first, existing refunds listed before a retry) with `AuditLog`, deterministic Inngest event send, `processedAt` last, satisfies **AC-6**, **AC-7**, **AC-8**, **AC-9**, **AC-10**
-10. Vitest integration suite on real Postgres with synthetic signed webhooks: double and simultaneous delivery, unprocessed redelivery, re run after crash not refunding, bad signature, late payment refund once, second capture by a different payment id, amount mismatch, real sample redaction, satisfies **AC-3**, **AC-6**, **AC-7**, **AC-8**, **AC-9**
+- [x] 9. Build the pure signature verifier and `POST /api/webhooks/razorpay` per the handler order: dedup with the `processedAt` gate, `Payment` row lock, identity then status branching, confirming transaction, amount check, late payment refund (row inserted `PENDING` first, existing refunds listed before a retry) with `AuditLog`, deterministic Inngest event send, `processedAt` last, satisfies **AC-6**, **AC-7**, **AC-8**, **AC-9**, **AC-10**
+- [x] 10. Vitest integration suite on real Postgres with synthetic signed webhooks: double and simultaneous delivery, unprocessed redelivery, re run after crash not refunding, bad signature, late payment refund once, second capture by a different payment id, amount mismatch, real sample redaction, satisfies **AC-3**, **AC-6**, **AC-7**, **AC-8**, **AC-9**
 
 **Milestone 3: Calendar and email follow up**
 11. Add `pnpm google:connect` (OAuth consent, encrypted refresh token, calendar id into `GoogleConnection`) and the `CalendarProvider` interface and Google implementation (deterministic event id, Meet request, treat an id conflict as "fetch the existing event", `invalid_grant` marks `NEEDS_RECONNECT`), satisfies **AC-10**, **AC-14**

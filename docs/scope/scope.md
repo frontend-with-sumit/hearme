@@ -101,14 +101,14 @@ The thinnest real booking, end to end, which doubles as the walking skeleton: pi
 - [x] Design it (spec): `/architect core booking thread`
 - [ ] Build it: `/develop core booking thread`
   - [x] A held slot with a real Razorpay order: deps and env, stale hold expiry and single insert hold, logger, slot generator, PaymentProvider, `/book` and `startBooking` (AC-1, 2, 3, 4, 16)
-  - [ ] Pay, verify, confirm: checkout launcher, status page, signed webhook with dedup, retry gate and late payment refund, Vitest suite (AC-3, 5, 6, 7, 8, 9, 13)
+  - [x] Pay, verify, confirm: checkout launcher, status page, signed webhook with dedup, retry gate and late payment refund, Vitest suite (AC-3, 5, 6, 7, 8, 9, 13)
   - [ ] Calendar and email follow up: Google CLI and adapter, Resend adapter, Inngest function with capped retries (AC-10, 11, 12, 14)
   - [ ] Deployed preview and proof: stable alias, Neon branch, bypass, provider setup, real checkout Playwright run, privacy and migration checks (AC-15, 17)
 - [ ] Verify it: `/check verify core booking thread`
 - [ ] Test it: `/test core booking thread`
 - [ ] Review it (fresh model): `/check review core booking thread`
 - [ ] Document it: `/document core booking thread`
-Spec [0004](../specs/0004-core-booking-thread/index.md) · code in `src/booking/`, `src/shared/`, `src/app/book/`
+Spec [0004](../specs/0004-core-booking-thread/index.md) · code in `src/booking/`, `src/payments/`, `src/shared/`, `src/app/book/`, `src/app/booking/`, `src/app/api/webhooks/`
 
 ## Slice 2: Complete booking flow
 
