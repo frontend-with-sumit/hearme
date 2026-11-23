@@ -18,6 +18,7 @@ import type { Result } from "./result";
 
 const EXCLUSION_VIOLATION = "23P01";
 const SERIALIZATION_FAILURE = "40001";
+const DEADLOCK_DETECTED = "40P01";
 const MAX_SERIALIZATION_RETRIES = 3;
 
 export type SlotTaken = { kind: "SLOT_TAKEN" };
@@ -92,7 +93,13 @@ function pgErrorCode(error: unknown): string | undefined {
 }
 
 function isSerializationFailure(code: string | undefined): boolean {
-  return code === SERIALIZATION_FAILURE || code === PRISMA_TRANSACTION_CONFLICT;
+  // Postgres aborts one side of a deadlock, which concurrent holds can hit now
+  // that the stale hold expiry runs before the insert; retrying is the fix.
+  return (
+    code === SERIALIZATION_FAILURE ||
+    code === DEADLOCK_DETECTED ||
+    code === PRISMA_TRANSACTION_CONFLICT
+  );
 }
 
 /// Runs one SERIALIZABLE attempt at a time: a 23P01 returns SLOT_TAKEN at
