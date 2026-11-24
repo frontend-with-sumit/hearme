@@ -101,6 +101,9 @@ jobs:
       # Prisma Migrate can't verify on its own, so this catches silent drift.
       - run: pnpm migrate:check
 
+      # The migrated database must match schema.prisma exactly (spec 0004, AC-17).
+      - run: pnpm migrate:diff
+
       - run: pnpm test
 
       # Plays the built app (`next start`) in a browser: own origin only,

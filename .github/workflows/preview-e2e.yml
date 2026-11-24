@@ -1,0 +1,45 @@
+name: Preview booking proof
+
+# Runs the real Razorpay test checkout against the stable preview alias (spec
+# 0004, AC-15). Only for the long lived `preview` branch, so it informs and
+# never blocks unrelated work. Secrets are repository secrets.
+on:
+  push:
+    branches: [preview]
+  workflow_dispatch:
+
+concurrency:
+  group: preview-booking-proof
+  cancel-in-progress: true
+
+jobs:
+  booking-proof:
+    runs-on: ubuntu-latest
+    env:
+      PREVIEW_URL: ${{ secrets.PREVIEW_URL }}
+      VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+      DIRECT_URL: ${{ secrets.PREVIEW_DIRECT_URL }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      E2E_EMAIL_RECIPIENT: ${{ secrets.E2E_EMAIL_RECIPIENT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+
+      # The push triggers a Vercel deploy; wait until the alias serves the new build.
+      - name: Wait for the preview to answer
+        run: |
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' \
+              -H "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET" \
+              "$PREVIEW_URL/book") && [ "$code" = "200" ] && exit 0
+            sleep 10
+          done
+          echo "Preview did not answer 200 in time" && exit 1
+
+      - run: pnpm test:e2e:preview
