@@ -7,7 +7,7 @@ import { Pool } from "pg";
 /// text and searched, so a new table or column is covered without edits.
 /// Encrypted envelopes are base64, so a plaintext hit means a real leak.
 /// Usage: pnpm privacy:check "Asha Verma" asha@example.com
-/// It reads DIRECT_URL, so point it at the database you want to check.
+/// It reads DATABASE_URL (the database the app writes to); set it to check another.
 
 /// Returns "<table>" for every table whose rows contain any needle (case
 /// insensitive). Table names come from the catalog, never from input.
@@ -42,7 +42,7 @@ async function main(): Promise<void> {
   if (needles.length === 0) {
     throw new Error('Pass at least one value to look for, e.g. "Asha Verma"');
   }
-  const pool = new Pool({ connectionString: process.env.DIRECT_URL });
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   try {
     const leaks = await findPlaintext(pool, needles);
     if (leaks.length > 0) {

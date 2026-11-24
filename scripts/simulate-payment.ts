@@ -8,6 +8,7 @@ import { Pool } from "pg";
 /// and email steps can be tried without a card or UPI step. It signs with
 /// RAZORPAY_WEBHOOK_SECRET, so the app must be running with the same secret.
 /// Usage: pnpm payment:simulate <joinToken or /booking/<token> URL> [app url]
+/// It reads DATABASE_URL, the database the app itself writes to.
 /// It refuses any app url that is not localhost or an ngrok tunnel.
 
 config({ path: join(__dirname, "../.env.local") });
@@ -27,7 +28,7 @@ async function main(): Promise<void> {
   }
   const joinToken = input.split("/booking/").pop()!.split(/[?#]/)[0];
 
-  const pool = new Pool({ connectionString: process.env.DIRECT_URL });
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   let payment: { razorpayOrderId: string; amountInPaise: number } | undefined;
   try {
     const found = await pool.query(
