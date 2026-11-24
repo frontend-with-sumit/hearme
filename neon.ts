@@ -9,6 +9,11 @@ export default defineConfig({
       // Default branch: no overrides, uses project defaults
       return {};
     }
+    if (branch.name === "preview") {
+      // The long lived branch behind the stable Vercel preview alias (spec
+      // 0004, task 15): it must never auto-expire.
+      return {};
+    }
     if (!branch.exists) {
       // New non-default branches: auto-expire
       // Run `neon checkout <name>` to create a new branch with these settings
