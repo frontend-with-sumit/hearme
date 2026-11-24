@@ -230,4 +230,38 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     bookingIds.push(booking.id);
     expect(booking.timeZone).toBe("Asia/Kolkata");
   });
+
+  it("frees the slot when the Payment row cannot be saved after the order exists", async () => {
+    const payments = okPayments();
+    // A db whose Payment writes fail, everything else real.
+    const failingDb = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === "payment") {
+          return {
+            create: async () => {
+              throw new Error("db down");
+            },
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+
+    const result = await startBooking(form(7), {
+      ...deps(payments),
+      db: failingDb,
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      error: { kind: "PAYMENT_UNAVAILABLE" },
+    });
+    const rows = await db.booking.findMany({
+      where: { status: "CANCELLED", cancelledBy: "SYSTEM" },
+      orderBy: { createdAt: "desc" },
+      take: 1,
+    });
+    bookingIds.push(...rows.map((row) => row.id));
+    expect(rows[0]?.cancelledAt).not.toBeNull();
+  });
 });

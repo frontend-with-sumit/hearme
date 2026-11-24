@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { getDb } from "../shared/db";
 import { getEnv } from "../shared/env";
 import { BOOKING_CONFIRMED_EVENT, getInngest } from "../shared/inngest";
@@ -9,6 +11,8 @@ import type { ConfirmDeps } from "./confirm-flow";
 /// The Inngest function behind `booking/confirmed` (spec 0004, AC-10 to AC-12).
 /// Step 1 creates the calendar event, step 2 sends the email. A terminal
 /// calendar failure is returned as a value, not thrown, so the email still goes.
+
+const eventDataSchema = z.object({ bookingId: z.string().min(1) });
 
 function liveDeps(): ConfirmDeps {
   const env = getEnv();
@@ -29,7 +33,7 @@ export const confirmBooking = getInngest().createFunction(
     triggers: [{ event: BOOKING_CONFIRMED_EVENT }],
   },
   async ({ event, step, attempt }) => {
-    const bookingId = String((event.data as { bookingId: string }).bookingId);
+    const { bookingId } = eventDataSchema.parse(event.data);
 
     const calendar = await step.run("create-calendar-event", async () => {
       const result = await calendarStep(
@@ -44,7 +48,11 @@ export const confirmBooking = getInngest().createFunction(
     });
 
     const email = await step.run("send-confirmation-email", async () => {
-      const result = await emailStep(bookingId, liveDeps());
+      const result = await emailStep(
+        bookingId,
+        liveDeps(),
+        attempt >= CALENDAR_RETRIES,
+      );
       if (result.kind === "RETRY") {
         throw new Error(result.message);
       }

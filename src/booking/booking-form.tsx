@@ -1,11 +1,12 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useMounted } from "@/hooks/use-mounted";
 import { RadioCard, RadioCardGroup } from "@/components/ui/radio-card-group";
 
 import { startBookingAction } from "./actions";
@@ -19,14 +20,13 @@ export function BookingForm({ slots }: { slots: SlotOption[] }) {
     startBookingAction,
     undefined,
   );
-  const timeZoneInput = useRef<HTMLInputElement>(null);
-  // Written straight to the input: the zone is only needed at submit time.
-  useEffect(() => {
-    if (timeZoneInput.current) {
-      timeZoneInput.current.value =
-        Intl.DateTimeFormat().resolvedOptions().timeZone;
-    }
-  }, []);
+  // Rendered as the input's value, not set into the DOM: React 19 resets
+  // uncontrolled fields after every form action, which would put IST back after
+  // a failed submit. The browser zone is only known once hydrated.
+  const mounted = useMounted();
+  const timeZone = mounted
+    ? Intl.DateTimeFormat().resolvedOptions().timeZone
+    : "Asia/Kolkata";
 
   const errors = state?.fieldErrors ?? {};
 
@@ -72,12 +72,7 @@ export function BookingForm({ slots }: { slots: SlotOption[] }) {
           maxLength={254}
         />
       </Field>
-      <input
-        ref={timeZoneInput}
-        type="hidden"
-        name="timeZone"
-        defaultValue="Asia/Kolkata"
-      />
+      <input type="hidden" name="timeZone" value={timeZone} readOnly />
 
       <Button type="submit" size="lg" loading={pending}>
         Continue to payment

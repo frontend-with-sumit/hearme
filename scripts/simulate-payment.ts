@@ -9,22 +9,35 @@ import { Pool } from "pg";
 /// RAZORPAY_WEBHOOK_SECRET, so the app must be running with the same secret.
 /// Usage: pnpm payment:simulate <joinToken or /booking/<token> URL> [app url]
 /// It reads DATABASE_URL, the database the app itself writes to.
-/// It refuses any app url that is not localhost or an ngrok tunnel.
+/// It needs Razorpay test keys, and refuses any app url that is not localhost
+/// unless you pass --tunnel for an ngrok address. Each deployed environment must
+/// use its own webhook secret, never the one in .env.local.
 
 config({ path: join(__dirname, "../.env.local") });
 
 const SAFE_HOST = /^(localhost|127\.0\.0\.1|.+\.ngrok-free\.(app|dev))$/;
 
 async function main(): Promise<void> {
-  const [input, appUrl = "http://localhost:3000"] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const allowTunnel = args.includes("--tunnel");
+  const [input, appUrl = "http://localhost:3000"] = args.filter(
+    (arg) => !arg.startsWith("--"),
+  );
   const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
   if (!input || !secret) {
     throw new Error(
       "Usage: pnpm payment:simulate <joinToken or booking URL> [app url]; RAZORPAY_WEBHOOK_SECRET must be set",
     );
   }
-  if (!SAFE_HOST.test(new URL(appUrl).hostname)) {
-    throw new Error("Refusing to simulate a payment against a non local app");
+  if (!process.env.RAZORPAY_KEY_ID?.startsWith("rzp_test_")) {
+    throw new Error("Refusing to run without Razorpay test mode keys");
+  }
+  const host = new URL(appUrl).hostname;
+  const local = host === "localhost" || host === "127.0.0.1";
+  if (!local && !(allowTunnel && SAFE_HOST.test(host))) {
+    throw new Error(
+      "Refusing a non local app. A tunnel to your own dev server needs the --tunnel flag.",
+    );
   }
   const joinToken = input.split("/booking/").pop()!.split(/[?#]/)[0];
 

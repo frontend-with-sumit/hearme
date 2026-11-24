@@ -50,6 +50,25 @@ export async function calendarStep(
   deps: ConfirmDeps,
   isLastAttempt: boolean,
 ): Promise<CalendarStepResult> {
+  try {
+    return await runCalendar(bookingId, deps, isLastAttempt);
+  } catch (error) {
+    // An unexpected throw must not stop the email on the last attempt (AC-11):
+    // record the failure and return it as a value. Earlier attempts retry.
+    if (!isLastAttempt) {
+      throw error;
+    }
+    const message =
+      error instanceof Error ? error.message : "Calendar step failed";
+    return recordFailure(deps, bookingId, message, "unexpected");
+  }
+}
+
+async function runCalendar(
+  bookingId: string,
+  deps: ConfirmDeps,
+  isLastAttempt: boolean,
+): Promise<CalendarStepResult> {
   const { db } = deps;
   const booking = await db.booking.findUniqueOrThrow({
     where: { id: bookingId },
@@ -135,6 +154,7 @@ export type EmailStepResult =
 export async function emailStep(
   bookingId: string,
   deps: ConfirmDeps,
+  isLastAttempt = false,
 ): Promise<EmailStepResult> {
   const { db } = deps;
   const booking = await db.booking.findUniqueOrThrow({
@@ -189,9 +209,10 @@ export async function emailStep(
     });
     return { kind: "SENT" };
   }
-  if (sent.error.kind === "RETRYABLE") {
+  if (sent.error.kind === "RETRYABLE" && !isLastAttempt) {
     return { kind: "RETRY", message: sent.error.message };
   }
+  // Terminal, or out of retries: mark it so a person can see it.
   await db.emailLog.update({
     where: { idempotencyKey: key },
     data: { status: "FAILED" },

@@ -1,6 +1,7 @@
 import { config } from "dotenv";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { OAuth2Client } from "google-auth-library";
 import { PrismaPg } from "@prisma/adapter-pg";
@@ -9,7 +10,7 @@ import { encryptField } from "../src/shared/encryption";
 import { getEnv } from "../src/shared/env";
 import { CALENDAR_SCOPE } from "../src/shared/calendar/google";
 
-config({ path: ".env.local" });
+config({ path: join(__dirname, "../.env.local") });
 
 /// `pnpm google:connect` (spec 0004, AC-14): runs the Google OAuth consent once
 /// on the engineer's machine with the single scope calendar.events, then stores

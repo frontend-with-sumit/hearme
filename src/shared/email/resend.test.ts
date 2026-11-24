@@ -34,6 +34,36 @@ describe("createResendProvider", () => {
       expect(result).toMatchObject({ ok: false, error: { kind } });
     }
   });
+  it("retries a 409 for a request still in flight but not a reused key", async () => {
+    const inFlight = clientWith({
+      data: null,
+      error: {
+        message: "x",
+        statusCode: 409,
+        name: "concurrent_idempotent_requests",
+      },
+    });
+    expect(
+      await createResendProvider(inFlight.client).send(input, "K"),
+    ).toMatchObject({
+      ok: false,
+      error: { kind: "RETRYABLE" },
+    });
+    const reused = clientWith({
+      data: null,
+      error: {
+        message: "x",
+        statusCode: 409,
+        name: "invalid_idempotent_request",
+      },
+    });
+    expect(
+      await createResendProvider(reused.client).send(input, "K"),
+    ).toMatchObject({
+      ok: false,
+      error: { kind: "TERMINAL" },
+    });
+  });
   it("returns a retryable error when the SDK throws", async () => {
     const client = {
       emails: { send: vi.fn().mockRejectedValue(new Error("offline")) },

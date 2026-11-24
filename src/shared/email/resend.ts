@@ -40,7 +40,11 @@ export function createResendProvider(client: ResendClient): EmailProvider {
           return {
             ok: false,
             error: providerErrorFromStatus(
-              error?.statusCode ?? undefined,
+              // Same key still in flight: retry. A key reused with a different
+              // payload is a real conflict and stays terminal.
+              error?.name === "concurrent_idempotent_requests"
+                ? 429
+                : (error?.statusCode ?? undefined),
               error?.message ?? "Resend returned no data",
               error?.name,
             ),

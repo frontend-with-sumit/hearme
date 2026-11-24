@@ -145,6 +145,29 @@ describe("createGoogleCalendarProvider", () => {
       }),
     );
   });
+  it("treats a 403 rate limit as retryable and a plain 403 as terminal", async () => {
+    const throttled = vi.fn().mockRejectedValue({
+      response: {
+        status: 403,
+        data: { error: { errors: [{ reason: "rateLimitExceeded" }] } },
+      },
+      message: "Rate limit exceeded",
+    });
+    expect(
+      await build(apiWith(throttled)).provider.createEvent(input),
+    ).toMatchObject({ ok: false, error: { kind: "RETRYABLE" } });
+    const forbidden = vi.fn().mockRejectedValue({
+      response: {
+        status: 403,
+        data: { error: { errors: [{ reason: "forbidden" }] } },
+      },
+      message: "Forbidden",
+    });
+    expect(
+      await build(apiWith(forbidden)).provider.createEvent(input),
+    ).toMatchObject({ ok: false, error: { kind: "TERMINAL" } });
+  });
+
   it("classifies 5xx as retryable and refuses to run when not connected", async () => {
     const insert = vi
       .fn()

@@ -161,15 +161,27 @@ export async function startBooking(
     return { ok: false, error: { kind: "PAYMENT_UNAVAILABLE" } };
   }
 
-  await db.payment.create({
-    data: {
-      bookingId,
-      razorpayOrderId: order.value.orderId,
-      amountInPaise: sessionType.priceInPaise,
-      status: "CREATED",
-      idempotencyKey: `order-${bookingId}`,
-    },
-  });
+  try {
+    await db.payment.create({
+      data: {
+        bookingId,
+        razorpayOrderId: order.value.orderId,
+        amountInPaise: sessionType.priceInPaise,
+        status: "CREATED",
+        idempotencyKey: `order-${bookingId}`,
+      },
+    });
+  } catch {
+    // The order exists but cannot be paid for: free the slot, like an order failure.
+    await db.booking
+      .update({
+        where: { id: bookingId },
+        data: { status: "CANCELLED", cancelledBy: "SYSTEM", cancelledAt: now },
+      })
+      .catch(() => undefined);
+    log.error("payment row not saved, hold cancelled", { bookingId });
+    return { ok: false, error: { kind: "PAYMENT_UNAVAILABLE" } };
+  }
   log.info("booking held", { bookingId });
   return { ok: true, value: { joinToken: hold.value.joinToken } };
 }

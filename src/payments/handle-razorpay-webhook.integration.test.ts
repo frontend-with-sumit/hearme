@@ -1,8 +1,9 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "../generated/prisma/client";
 import { generateSlots } from "../booking/slots";
+import { createBookingHold } from "../shared/booking";
 import { startBooking } from "../booking/start-booking";
 import type { PaymentProvider } from "../shared/payments/payment-provider";
 import { handleRazorpayWebhook } from "./handle-razorpay-webhook";
@@ -14,6 +15,14 @@ import type { WebhookDeps } from "./handle-razorpay-webhook";
 const url = process.env.TEST_DATABASE_URL;
 const KEY = Buffer.alloc(32, 7).toString("base64");
 const SECRET = "whsec_test";
+const ENVELOPE = {
+  v: 1,
+  kekVersion: "v1",
+  wrappedDek: "d",
+  iv: "i",
+  authTag: "t",
+  ciphertext: "c",
+};
 
 const sign = (body: string) =>
   createHmac("sha256", SECRET).update(body).digest("hex");
@@ -381,7 +390,7 @@ describe.skipIf(!url)("Razorpay webhook on real Postgres", () => {
     expect(payments.refund).toHaveBeenCalledWith(
       paymentId,
       payment.amountInPaise,
-      `refund-${payment.id}`,
+      `refund-${paymentId}`,
     );
     const refunds = await db.refund.findMany({
       where: { paymentId: payment.id },
@@ -390,7 +399,7 @@ describe.skipIf(!url)("Razorpay webhook on real Postgres", () => {
       {
         status: "PROCESSED",
         reason: "AUTO_EXPIRED_SLOT",
-        idempotencyKey: `refund-${payment.id}`,
+        idempotencyKey: `refund-${paymentId}`,
       },
     ]);
     const audits = await db.auditLog.findMany({
@@ -470,7 +479,7 @@ describe.skipIf(!url)("Razorpay webhook on real Postgres", () => {
     expect(payments.refund).toHaveBeenCalledWith(
       second,
       payment.amountInPaise,
-      `refund-${payment.id}`,
+      `refund-${second}`,
     );
 
     // A redelivery of the first payment must not refund the valid payment.
@@ -485,6 +494,137 @@ describe.skipIf(!url)("Razorpay webhook on real Postgres", () => {
       deps(payments),
     );
     expect(payments.refund).toHaveBeenCalledTimes(1);
+  });
+
+  it("refunds every extra capture, each under its own key, not just the first", async () => {
+    const payments = fakePayments();
+    const { booking, payment } = await heldBooking(payments);
+    const [a, b, c] = [uid("pay"), uid("pay"), uid("pay")];
+    for (const id of [a, b, c]) {
+      await deliver(
+        captureBody(payment.razorpayOrderId, payment.amountInPaise, id),
+        uid("evt"),
+        deps(payments),
+      );
+    }
+    expect(
+      (await db.booking.findUniqueOrThrow({ where: { id: booking.id } }))
+        .status,
+    ).toBe("CONFIRMED");
+    expect(payments.refund).toHaveBeenCalledTimes(2);
+    expect(payments.refund).toHaveBeenCalledWith(
+      b,
+      payment.amountInPaise,
+      `refund-${b}`,
+    );
+    expect(payments.refund).toHaveBeenCalledWith(
+      c,
+      payment.amountInPaise,
+      `refund-${c}`,
+    );
+  });
+
+  it("never spends a pending refund on a different payment", async () => {
+    const refund = vi
+      .fn<PaymentProvider["refund"]>()
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { kind: "RETRYABLE", message: "down" },
+      })
+      .mockResolvedValue({
+        ok: true,
+        value: { refundId: "rfnd_x", status: "PROCESSED" },
+      });
+    const payments = fakePayments(refund);
+    const { booking, payment } = await heldBooking(payments);
+    await db.booking.update({
+      where: { id: booking.id },
+      data: { status: "EXPIRED" },
+    });
+    const [a, b] = [uid("pay"), uid("pay")];
+    const bodyA = captureBody(
+      payment.razorpayOrderId,
+      payment.amountInPaise,
+      a,
+    );
+    const eventA = uid("evt");
+
+    expect((await deliver(bodyA, eventA, deps(payments))).status).toBe(500);
+    // A different payment arrives while A's refund is still pending.
+    expect(
+      (
+        await deliver(
+          captureBody(payment.razorpayOrderId, payment.amountInPaise, b),
+          uid("evt"),
+          deps(payments),
+        )
+      ).status,
+    ).toBe(200);
+    // A's redelivery then finishes A's own refund.
+    expect((await deliver(bodyA, eventA, deps(payments))).status).toBe(200);
+
+    const calls = refund.mock.calls.map(([id, , key]) => [id, key]);
+    expect(calls).toEqual([
+      [a, `refund-${a}`],
+      [b, `refund-${b}`],
+      [a, `refund-${a}`],
+    ]);
+    const rows = await db.refund.findMany({ where: { paymentId: payment.id } });
+    expect(rows.map((r) => r.status)).toEqual(["PROCESSED", "PROCESSED"]);
+  });
+
+  it("never keeps a captured payment without either a confirmed booking or a refund, even when a hold expires it at the same moment", async () => {
+    for (let round = 0; round < 8; round++) {
+      const payments = fakePayments();
+      const { booking, payment } = await heldBooking(payments);
+      // The hold has run out, so a competing hold may lazily expire it.
+      await db.booking.update({
+        where: { id: booking.id },
+        data: { holdExpiresAt: new Date(Date.now() - 60_000) },
+      });
+      const range = await db.$queryRaw<{ startsAt: Date; endsAt: Date }[]>`
+        SELECT lower("timeRange") AS "startsAt", upper("timeRange") AS "endsAt"
+        FROM "Booking" WHERE "id" = ${booking.id}`;
+      const competing = createBookingHold(
+        {
+          id: randomUUID(),
+          clientName: ENVELOPE,
+          clientEmail: ENVELOPE,
+          emailLookupHmac: "race",
+          sessionTypeId: booking.sessionTypeId,
+          cancellationPolicyId: booking.cancellationPolicyId,
+          priceInPaise: booking.priceInPaise,
+          gstRatePercent: booking.gstRatePercent,
+          timeZone: "Asia/Kolkata",
+          consentVersion: "tracer-0",
+          startsAt: range[0].startsAt,
+          endsAt: range[0].endsAt,
+          holdExpiresAt: new Date(Date.now() + 600_000),
+        },
+        db,
+      );
+      const webhook = deliver(
+        captureBody(payment.razorpayOrderId, payment.amountInPaise, uid("pay")),
+        uid("evt"),
+        deps(payments),
+      );
+      const [hold, response] = await Promise.all([competing, webhook]);
+      if (hold.ok) bookingIds.push(hold.value.id);
+
+      expect(response.status).toBe(200);
+      const after = await db.booking.findUniqueOrThrow({
+        where: { id: booking.id },
+      });
+      const refunds = await db.refund.count({
+        where: { paymentId: payment.id },
+      });
+      // Either the payment won the slot, or it lost it and is refunded: never neither.
+      expect(after.status === "CONFIRMED" || refunds === 1).toBe(true);
+      expect(after.status === "CONFIRMED" && refunds === 1).toBe(false);
+      if (after.status === "CONFIRMED") {
+        expect(hold.ok).toBe(false);
+      }
+    }
   });
 
   it("never confirms on an amount or currency mismatch, and acknowledges it", async () => {

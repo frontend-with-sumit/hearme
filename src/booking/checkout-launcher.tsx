@@ -60,7 +60,7 @@ export function CheckoutLauncher({
     const secondsLeft = Math.floor(
       (new Date(holdExpiresAt).getTime() - Date.now()) / 1000,
     );
-    // Razorpay requires a timeout of at least 60 seconds; a shorter hold just ends first.
+    // A hold that has already run out cannot be paid for: refresh to show that.
     if (!Razorpay || secondsLeft <= 0) {
       router.refresh();
       return;

@@ -166,5 +166,7 @@ describe.skipIf(!url)("createBookingHold on real Postgres", () => {
       },
     });
     expect(rows).toBe(slots.length);
-  });
+    // A deadlock is only detected after about a second and is then retried, so
+    // 18 parallel holds can legitimately take longer than Vitest's 5 second default.
+  }, 30_000);
 });

@@ -54,10 +54,19 @@ function describe(error: unknown): Failure {
     typeof shaped?.message === "string"
       ? shaped.message
       : "Google request failed";
+  const reason = (
+    shaped?.response?.data as
+      { error?: { errors?: { reason?: unknown }[] } } | undefined
+  )?.error?.errors?.[0]?.reason;
   const invalidGrant =
     data === "invalid_grant" || message.includes("invalid_grant");
+  // Google documents these 403 reasons as "retry with backoff".
+  const throttled =
+    reason === "rateLimitExceeded" ||
+    reason === "userRateLimitExceeded" ||
+    reason === "quotaExceeded";
   return {
-    status,
+    status: throttled ? 429 : status,
     message,
     code: invalidGrant
       ? "invalid_grant"
@@ -149,10 +158,11 @@ export function createGoogleCalendarProvider(
       } catch (error) {
         const failure = describe(error);
         if (failure.code === "invalid_grant") {
+          // Never let a database error escape the provider boundary.
           await markNeedsReconnect(
             connection.id,
             "Google rejected the refresh token",
-          );
+          ).catch(() => undefined);
           log.error("google connection needs reconnect", {});
           return {
             ok: false,

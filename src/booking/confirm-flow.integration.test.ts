@@ -271,6 +271,42 @@ describe.skipIf(!url)("booking/confirmed steps on real Postgres", () => {
     expect(send.mock.calls[0]).toEqual(send.mock.calls[1]);
   });
 
+  it("an unexpected throw on the last calendar attempt is recorded and the email still goes", async () => {
+    const booking = await confirmedBooking();
+    const calendar: CalendarProvider = {
+      createEvent: vi.fn(async () => {
+        throw new Error("boom");
+      }),
+    };
+    const email = emailOk();
+    const d = deps(calendar, email);
+
+    await expect(calendarStep(booking.id, d, false)).rejects.toThrow("boom");
+    expect(await calendarStep(booking.id, d, true)).toEqual({ kind: "FAILED" });
+    expect(await emailStep(booking.id, d, true)).toEqual({ kind: "SENT" });
+    expect(
+      (await db.booking.findUniqueOrThrow({ where: { id: booking.id } }))
+        .calendarSyncStatus,
+    ).toBe("FAILED");
+  });
+
+  it("a retryable email failure on the last attempt marks the EmailLog FAILED instead of retrying", async () => {
+    const booking = await confirmedBooking();
+    const send = vi.fn<EmailProvider["send"]>(async () => ({
+      ok: false,
+      error: { kind: "RETRYABLE", message: "429" },
+    }));
+    const d = deps(calendarOk(), { send });
+    await calendarStep(booking.id, d, false);
+
+    expect(await emailStep(booking.id, d, true)).toEqual({ kind: "FAILED" });
+    expect(
+      await db.emailLog.findUniqueOrThrow({
+        where: { idempotencyKey: `CONFIRMATION:${booking.id}:0` },
+      }),
+    ).toMatchObject({ status: "FAILED" });
+  });
+
   it("sends nothing for a booking that is not CONFIRMED", async () => {
     const booking = await confirmedBooking();
     await db.booking.update({

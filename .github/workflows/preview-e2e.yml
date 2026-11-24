@@ -19,6 +19,8 @@ jobs:
       PREVIEW_URL: ${{ secrets.PREVIEW_URL }}
       VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
       DIRECT_URL: ${{ secrets.PREVIEW_DIRECT_URL }}
+      # The one database host this job may clean up (spec 0004, review finding).
+      PREVIEW_DB_HOST: ${{ secrets.PREVIEW_DB_HOST }}
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       E2E_EMAIL_RECIPIENT: ${{ secrets.E2E_EMAIL_RECIPIENT }}
     steps:

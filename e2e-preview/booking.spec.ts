@@ -27,7 +27,13 @@ test("a visitor books, pays, is confirmed, gets the email, and the slot is then 
   const startedAt = Date.now();
 
   // Free the seeded slots: cancel every earlier preview booking first.
-  const pool = new Pool({ connectionString: required("DIRECT_URL") });
+  const directUrl = required("DIRECT_URL");
+  // The cleanup below cancels every booking, so refuse any other database.
+  expect(
+    new URL(directUrl).hostname,
+    "DIRECT_URL is not the preview database",
+  ).toBe(required("PREVIEW_DB_HOST"));
+  const pool = new Pool({ connectionString: directUrl });
   try {
     await pool.query(
       `UPDATE "Booking" SET "status" = 'CANCELLED', "cancelledBy" = 'SYSTEM',

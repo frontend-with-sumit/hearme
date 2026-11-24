@@ -128,7 +128,8 @@ async function Status({
 
       {view.state === "HOLD_ENDED" ? (
         <Alert tone="warning">
-          This hold has ended. If you paid, we will refund you automatically.
+          This hold has ended. If you already paid, this page will update by
+          itself.
         </Alert>
       ) : undefined}
 

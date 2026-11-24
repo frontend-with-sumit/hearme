@@ -84,9 +84,18 @@ async function decide(
     await tx.$queryRaw`SELECT "id" FROM "Payment" WHERE "id" = ${paymentRowId} FOR UPDATE`;
     const payment = await tx.payment.findUniqueOrThrow({
       where: { id: paymentRowId },
-      include: { booking: { select: { id: true, status: true } } },
     });
-    const booking = payment.booking;
+    // Lock the booking too, so a concurrent hold that lazily expires it either
+    // finishes before the status read below or waits until this commits. The
+    // lock order (Payment, then Booking) never reverses elsewhere.
+    await tx.$queryRaw`SELECT "id" FROM "Booking" WHERE "id" = ${payment.bookingId} FOR UPDATE`;
+    const booking = await tx.booking.findUniqueOrThrow({
+      where: { id: payment.bookingId },
+      select: { id: true, status: true },
+    });
+    // One refund per captured Razorpay payment, so a third capture is refunded
+    // too and a pending refund is never spent on another payment's money.
+    const refundKey = `refund-${capture.paymentId}`;
 
     if (
       capture.amount !== payment.amountInPaise ||
@@ -109,7 +118,7 @@ async function decide(
       }
       // Not confirmed by this payment: only finish a refund that is still waiting.
       const refund = await tx.refund.findUnique({
-        where: { idempotencyKey: `refund-${payment.id}` },
+        where: { idempotencyKey: refundKey },
       });
       return refund?.status === "PENDING" &&
         refund.reason === "AUTO_EXPIRED_SLOT"
@@ -117,19 +126,21 @@ async function decide(
         : { kind: "DONE" };
     }
 
-    // (b) A HELD booking and a payment with no capture yet: confirm.
+    // (b) A HELD booking and a payment with no capture yet: confirm. The row
+    // lock makes a zero row update impossible in theory; if it ever happens the
+    // payment falls through to the refund path, never to "done".
     if (booking.status === "HELD" && payment.razorpayPaymentId === null) {
-      await tx.payment.update({
-        where: { id: payment.id },
-        data: { status: "CAPTURED", razorpayPaymentId: capture.paymentId },
-      });
       const confirmed = await tx.booking.updateMany({
         where: { id: booking.id, status: "HELD" },
         data: { status: "CONFIRMED", holdExpiresAt: null },
       });
-      return confirmed.count === 1
-        ? { kind: "SEND_EVENT", bookingId: booking.id }
-        : { kind: "DONE" };
+      if (confirmed.count === 1) {
+        await tx.payment.update({
+          where: { id: payment.id },
+          data: { status: "CAPTURED", razorpayPaymentId: capture.paymentId },
+        });
+        return { kind: "SEND_EVENT", bookingId: booking.id };
+      }
     }
 
     // (c) Late or duplicate payment: never change the booking, refund instead.
@@ -139,16 +150,15 @@ async function decide(
         data: { status: "CAPTURED", razorpayPaymentId: capture.paymentId },
       });
     }
-    const key = `refund-${payment.id}`;
     const refund =
-      (await tx.refund.findUnique({ where: { idempotencyKey: key } })) ??
+      (await tx.refund.findUnique({ where: { idempotencyKey: refundKey } })) ??
       (await tx.refund.create({
         data: {
           paymentId: payment.id,
           amountInPaise: payment.amountInPaise,
           reason: "AUTO_EXPIRED_SLOT",
           status: "PENDING",
-          idempotencyKey: key,
+          idempotencyKey: refundKey,
         },
       }));
     return refund.status === "PENDING"
@@ -172,7 +182,10 @@ async function runRefund(
     const refund = await tx.refund.findUniqueOrThrow({
       where: { id: refundId },
     });
-    if (refund.status !== "PENDING") {
+    if (
+      refund.status !== "PENDING" ||
+      refund.idempotencyKey !== `refund-${capture.paymentId}`
+    ) {
       return true;
     }
     const result = await payments.refund(
@@ -195,6 +208,20 @@ async function runRefund(
           status: "FAILED",
           failureReason: result.error.message,
           processedAt: now,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorType: "SYSTEM",
+          action: "REFUND_ISSUED",
+          targetType: "Refund",
+          targetId: refund.id,
+          // Marked failed so a human can find the refunds that need attention.
+          metadata: {
+            bookingId,
+            reason: "AUTO_EXPIRED_SLOT",
+            outcome: "FAILED",
+          },
         },
       });
       log.error("refund failed terminally", {
