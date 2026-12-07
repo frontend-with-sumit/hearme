@@ -185,4 +185,38 @@ describe("createGoogleCalendarProvider", () => {
     });
     expect(calendarFor).not.toHaveBeenCalled();
   });
+
+  it("returns an error value, never a throw, when the connection read or the client build fails", async () => {
+    const failingDb = {
+      googleConnection: {
+        findFirst: vi.fn(async () => {
+          throw new Error("database down");
+        }),
+      },
+    } as unknown as PrismaClient;
+    const readFails = createGoogleCalendarProvider({
+      db: failingDb,
+      calendarFor: vi.fn(() => apiWith(vi.fn())),
+      now: () => new Date(),
+    });
+    expect(await readFails.createEvent(input)).toMatchObject({
+      ok: false,
+      error: { kind: "RETRYABLE", code: "connection_read_failed" },
+    });
+
+    const okDb = {
+      googleConnection: { findFirst: vi.fn(async () => connection) },
+    } as unknown as PrismaClient;
+    const buildFails = createGoogleCalendarProvider({
+      db: okDb,
+      calendarFor: vi.fn(() => {
+        throw new Error("bad client");
+      }),
+      now: () => new Date(),
+    });
+    expect(await buildFails.createEvent(input)).toMatchObject({
+      ok: false,
+      error: { kind: "TERMINAL", code: "client_build_failed" },
+    });
+  });
 });

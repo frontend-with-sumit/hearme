@@ -20,10 +20,10 @@ describe("deriveBookingView", () => {
       final: false,
     });
   });
-  it("shows hold ended after the hold passes without ?paid=1", () => {
+  it("shows hold ended after the hold passes without ?paid=1, and keeps refreshing", () => {
     expect(deriveBookingView({ ...base, holdExpiresAt: past })).toEqual({
       state: "HOLD_ENDED",
-      final: true,
+      final: false,
     });
   });
   it("shows processing when paid=1 and still HELD, even past the hold", () => {

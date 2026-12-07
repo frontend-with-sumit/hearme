@@ -106,7 +106,20 @@ export function createGoogleCalendarProvider(
     async createEvent(
       input: CreateEventInput,
     ): Promise<Result<CalendarEvent, ProviderError>> {
-      const connection = await db.googleConnection.findFirst();
+      let connection: Awaited<ReturnType<typeof db.googleConnection.findFirst>>;
+      try {
+        connection = await db.googleConnection.findFirst();
+      } catch {
+        // A database hiccup says nothing about Google, so a retry may succeed.
+        return {
+          ok: false,
+          error: {
+            kind: "RETRYABLE",
+            message: "Could not read the Google connection",
+            code: "connection_read_failed",
+          },
+        };
+      }
       if (!connection || connection.status !== "CONNECTED") {
         return {
           ok: false,
@@ -135,7 +148,19 @@ export function createGoogleCalendarProvider(
         };
       }
 
-      const api = deps.calendarFor(refreshToken);
+      let api: ReturnType<GoogleCalendarDeps["calendarFor"]>;
+      try {
+        api = deps.calendarFor(refreshToken);
+      } catch {
+        return {
+          ok: false,
+          error: {
+            kind: "TERMINAL",
+            message: "Could not build the Google Calendar client",
+            code: "client_build_failed",
+          },
+        };
+      }
       const params = { calendarId: connection.calendarId };
       try {
         const { data } = await api.events.insert({

@@ -451,6 +451,85 @@ describe.skipIf(!url)("Razorpay webhook on real Postgres", () => {
     expect(refund).toHaveBeenCalledTimes(2);
   });
 
+  it("records a terminal refund failure as a FAILED refund with one FAILED audit row, acknowledges it, and never refunds again on redelivery", async () => {
+    const refund = vi.fn<PaymentProvider["refund"]>(async () => ({
+      ok: false,
+      error: {
+        kind: "TERMINAL",
+        message: "payment cannot be refunded",
+        code: "BAD_REQUEST_ERROR",
+      },
+    }));
+    const payments = fakePayments(refund);
+    const { booking, payment } = await heldBooking(payments);
+    await db.booking.update({
+      where: { id: booking.id },
+      data: { status: "EXPIRED" },
+    });
+    const paymentId = uid("pay");
+    const body = captureBody(
+      payment.razorpayOrderId,
+      payment.amountInPaise,
+      paymentId,
+    );
+    const eventId = uid("evt");
+    const sendConfirmed = vi.fn(async () => ({
+      ok: true as const,
+      value: undefined,
+    }));
+
+    expect(
+      (await deliver(body, eventId, deps(payments, sendConfirmed))).status,
+    ).toBe(200);
+
+    const refunds = await db.refund.findMany({
+      where: { paymentId: payment.id },
+    });
+    expect(refunds).toMatchObject([
+      {
+        status: "FAILED",
+        failureReason: "payment cannot be refunded",
+        idempotencyKey: `refund-${paymentId}`,
+      },
+    ]);
+    expect(refunds[0].processedAt).toBeInstanceOf(Date);
+    const audits = await db.auditLog.findMany({
+      where: { targetType: "Refund", targetId: refunds[0].id },
+    });
+    expect(audits).toHaveLength(1);
+    expect(audits[0].metadata).toMatchObject({
+      bookingId: booking.id,
+      outcome: "FAILED",
+    });
+    // The delivery is marked processed, the booking stays unconfirmed.
+    expect(
+      (
+        await db.webhookEvent.findFirstOrThrow({
+          where: { providerEventId: eventId },
+        })
+      ).processedAt,
+    ).toBeInstanceOf(Date);
+    expect(sendConfirmed).not.toHaveBeenCalled();
+    expect(
+      (await db.booking.findUniqueOrThrow({ where: { id: booking.id } }))
+        .status,
+    ).toBe("EXPIRED");
+
+    // A redelivery, and a new event for the same capture, never call Razorpay again.
+    expect(
+      (await deliver(body, eventId, deps(payments, sendConfirmed))).status,
+    ).toBe(200);
+    expect(
+      (await deliver(body, uid("evt"), deps(payments, sendConfirmed))).status,
+    ).toBe(200);
+    expect(refund).toHaveBeenCalledTimes(1);
+    expect(
+      await db.auditLog.count({
+        where: { targetType: "Refund", targetId: refunds[0].id },
+      }),
+    ).toBe(1);
+  });
+
   it("refunds a second capture by a different payment id on a confirmed booking and keeps the booking", async () => {
     const payments = fakePayments();
     const { booking, payment } = await heldBooking(payments);

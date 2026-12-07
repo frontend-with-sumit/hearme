@@ -156,6 +156,37 @@ export async function emailStep(
   deps: ConfirmDeps,
   isLastAttempt = false,
 ): Promise<EmailStepResult> {
+  try {
+    return await sendConfirmationEmail(bookingId, deps, isLastAttempt);
+  } catch (error) {
+    if (!isLastAttempt) {
+      // Earlier attempts: let Inngest retry the step.
+      throw error;
+    }
+    // Out of retries: turn the throw into a recorded value, so the row never
+    // stays QUEUED with no trace. Best effort, the log below is the fallback.
+    await deps.db.emailLog
+      .updateMany({
+        where: {
+          bookingId,
+          emailType: "CONFIRMATION",
+          status: { not: "SENT" },
+        },
+        data: { status: "FAILED" },
+      })
+      .catch(() => undefined);
+    log.error("confirmation email step threw on the last attempt", {
+      bookingId,
+    });
+    return { kind: "FAILED" };
+  }
+}
+
+async function sendConfirmationEmail(
+  bookingId: string,
+  deps: ConfirmDeps,
+  isLastAttempt: boolean,
+): Promise<EmailStepResult> {
   const { db } = deps;
   const booking = await db.booking.findUniqueOrThrow({
     where: { id: bookingId },

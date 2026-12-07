@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { CheckoutLauncher } from "@/booking/checkout-launcher";
 import { deriveBookingView } from "@/booking/booking-view";
+import type { BookingView } from "@/booking/booking-view";
 import { StatusRefresher } from "@/booking/status-refresher";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,19 @@ const formatIn = (timeZone: string, date: Date) =>
     minute: "2-digit",
     timeZoneName: "short",
   }).format(date);
+
+/// What to say when the page stops refreshing, per state. Only states where an
+/// email really follows get a promise. AWAITING_PAYMENT gets none: an unpaid
+/// visitor is emailed nothing. HOLD_ENDED is honest about both outcomes: a late
+/// payment is either confirmed (confirmation email) or refunded.
+const GIVE_UP_MESSAGES: Partial<Record<BookingView["state"], string>> = {
+  PROCESSING:
+    "This is taking longer than usual. We will email you as soon as it is done.",
+  CONFIRMED:
+    "Your video link is taking longer than usual. We will email you as soon as it is ready.",
+  HOLD_ENDED:
+    "If you paid, we will email you once your booking is confirmed. If it cannot be booked, you will be refunded automatically.",
+};
 
 async function Status({
   params,
@@ -147,7 +161,8 @@ async function Status({
           </Button>
         ) : booking.calendarSyncStatus === "FAILED" ? (
           <Alert tone="warning">
-            We could not create your video link yet. We will email it to you.
+            We could not create your video link yet. We will send it before your
+            session.
           </Alert>
         ) : (
           <p className="text-helper text-muted-foreground">
@@ -162,7 +177,12 @@ async function Status({
         </Button>
       ) : undefined}
 
-      {!view.final ? <StatusRefresher key={view.state} /> : undefined}
+      {!view.final ? (
+        <StatusRefresher
+          key={view.state}
+          giveUpMessage={GIVE_UP_MESSAGES[view.state]}
+        />
+      ) : undefined}
     </Card>
   );
 }

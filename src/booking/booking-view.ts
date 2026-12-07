@@ -15,9 +15,11 @@ export type BookingView =
   | { state: "PROCESSING"; final: false }
   | { state: "CONFIRMED"; final: boolean }
   | { state: "NOT_BOOKED"; final: true }
-  | { state: "HOLD_ENDED"; final: true };
+  | { state: "HOLD_ENDED"; final: false };
 
 /// Decides which view to show. `final` means the page can stop refreshing.
+/// HOLD_ENDED keeps refreshing: someone who paid on another device, or just
+/// before the hold ran out, still sees their confirmation land.
 export function deriveBookingView(input: BookingViewInput): BookingView {
   switch (input.status) {
     case "CONFIRMED":
@@ -36,6 +38,6 @@ export function deriveBookingView(input: BookingViewInput): BookingView {
       }
       return input.holdExpiresAt && input.holdExpiresAt > input.now
         ? { state: "AWAITING_PAYMENT", final: false }
-        : { state: "HOLD_ENDED", final: true };
+        : { state: "HOLD_ENDED", final: false };
   }
 }

@@ -37,7 +37,7 @@ export function renderConfirmationEmail(input: ConfirmationEmailInput): {
     "",
     input.meetLink
       ? `Join on Google Meet: ${input.meetLink}`
-      : "Your video link is not ready yet. We will email it to you as soon as it is.",
+      : "Your video link is not ready yet. We will send it before your session.",
     `Booking status: ${input.statusUrl}`,
   ];
   return {
