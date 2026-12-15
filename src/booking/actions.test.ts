@@ -1,0 +1,104 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const startBooking = vi.hoisted(() => vi.fn());
+const redirect = vi.hoisted(() =>
+  vi.fn((url: string) => {
+    // Next's redirect() never returns: it throws.
+    throw new Error(`NEXT_REDIRECT:${url}`);
+  }),
+);
+
+vi.mock("next/navigation", () => ({ redirect }));
+vi.mock("./start-booking", () => ({ startBooking }));
+vi.mock("../shared/db", () => ({ getDb: () => ({}) }));
+vi.mock("../shared/payments/razorpay", () => ({
+  getPaymentProvider: () => ({}),
+}));
+
+import { startBookingAction } from "./actions";
+
+const formWith = (fields: Record<string, string | File>) => {
+  const data = new FormData();
+  for (const [name, value] of Object.entries(fields)) data.set(name, value);
+  return data;
+};
+
+/// The /book form's server action (spec 0004, AC-1): maps each startBooking
+/// outcome to what the visitor sees. startBooking itself is tested on Postgres.
+describe("startBookingAction", () => {
+  beforeEach(() => {
+    startBooking.mockReset();
+    redirect.mockClear();
+  });
+
+  it("sends the visitor to the booking page with the checkout auto open flag on success", async () => {
+    startBooking.mockResolvedValue({ ok: true, value: { joinToken: "tok-1" } });
+
+    await expect(
+      startBookingAction(undefined, formWith({ slotStart: "s" })),
+    ).rejects.toThrow("NEXT_REDIRECT:/booking/tok-1?pay=1");
+    expect(redirect).toHaveBeenCalledWith("/booking/tok-1?pay=1");
+  });
+
+  it("reads the four form fields as text and treats missing or file values as empty", async () => {
+    startBooking.mockResolvedValue({
+      ok: false,
+      error: { kind: "SLOT_TAKEN" },
+    });
+
+    await startBookingAction(
+      undefined,
+      formWith({
+        slotStart: "2030-01-01T04:30:00.000Z",
+        preferredName: "Asha",
+        email: new File(["x"], "evil.txt"),
+      }),
+    );
+
+    expect(startBooking.mock.calls[0][0]).toEqual({
+      slotStart: "2030-01-01T04:30:00.000Z",
+      preferredName: "Asha",
+      email: "",
+      timeZone: "",
+    });
+  });
+
+  it("returns the field errors beside the form for invalid input", async () => {
+    startBooking.mockResolvedValue({
+      ok: false,
+      error: {
+        kind: "INVALID_INPUT",
+        fieldErrors: { email: "Enter a valid email address" },
+      },
+    });
+
+    expect(await startBookingAction(undefined, formWith({}))).toEqual({
+      fieldErrors: { email: "Enter a valid email address" },
+    });
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("tells the visitor the time was just taken", async () => {
+    startBooking.mockResolvedValue({
+      ok: false,
+      error: { kind: "SLOT_TAKEN" },
+    });
+
+    expect(await startBookingAction(undefined, formWith({}))).toEqual({
+      message: "That time was just taken. Please choose another.",
+    });
+  });
+
+  it("asks the visitor to try again when payment cannot be started, without leaking provider details", async () => {
+    startBooking.mockResolvedValue({
+      ok: false,
+      error: { kind: "PAYMENT_UNAVAILABLE" },
+    });
+
+    const state = await startBookingAction(undefined, formWith({}));
+
+    expect(state).toEqual({
+      message: "We could not start the payment. Please try again in a moment.",
+    });
+  });
+});

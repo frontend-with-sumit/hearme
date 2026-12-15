@@ -105,7 +105,7 @@ The thinnest real booking, end to end, which doubles as the walking skeleton: pi
   - [x] Calendar and email follow up: Google CLI and adapter, Resend adapter, Inngest function with capped retries (AC-10, 11, 12, 14)
   - [ ] Deployed preview and proof: stable alias, Neon branch, bypass, provider setup, real checkout Playwright run, privacy and migration checks (AC-15, 17)
 - [ ] Verify it: `/check verify core booking thread`
-- [ ] Test it: `/test core booking thread`
+- [x] Test it: `/test core booking thread`
 - [x] Review it (fresh model): `/check review core booking thread`
 - [ ] Document it: `/document core booking thread`
 Spec [0004](../specs/0004-core-booking-thread/index.md) · code in `src/booking/`, `src/payments/`, `src/shared/`, `src/app/book/`, `src/app/booking/`, `src/app/api/webhooks/`

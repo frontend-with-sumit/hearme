@@ -231,6 +231,51 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     expect(booking.timeZone).toBe("Asia/Kolkata");
   });
 
+  it("still answers PAYMENT_UNAVAILABLE instead of throwing when freeing the hold also fails after an order failure", async () => {
+    const failing: PaymentProvider = {
+      createOrder: vi.fn(async () => ({
+        ok: false as const,
+        error: { kind: "RETRYABLE" as const, message: "down" },
+      })),
+      refund: vi.fn(),
+    };
+    // A db whose booking updates fail, everything else real.
+    const failingDb = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === "booking") {
+          return new Proxy(target.booking, {
+            get(bookingTarget, bookingProp, bookingReceiver) {
+              if (bookingProp === "update") {
+                return async () => {
+                  throw new Error("db down");
+                };
+              }
+              return Reflect.get(bookingTarget, bookingProp, bookingReceiver);
+            },
+          });
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+
+    const outcome = await startBooking(form(8), {
+      ...deps(failing),
+      db: failingDb,
+    }).then(
+      (value) => ({ threw: false as const, value }),
+      (error: unknown) => ({ threw: true as const, error }),
+    );
+
+    // Clean up whatever the run left held, so the slot does not stay blocked.
+    const left = await db.booking.findMany({ where: { status: "HELD" } });
+    bookingIds.push(...left.map((row) => row.id));
+
+    expect(outcome).toEqual({
+      threw: false,
+      value: { ok: false, error: { kind: "PAYMENT_UNAVAILABLE" } },
+    });
+  });
+
   it("frees the slot when the Payment row cannot be saved after the order exists", async () => {
     const payments = okPayments();
     // A db whose Payment writes fail, everything else real.
