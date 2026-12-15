@@ -16,7 +16,7 @@ _These are recommendations to keep the build orderly, not requirements. Skip any
 | 3 | Data model | Foundation | done |
 | 4 | Design system & UI foundation | Foundation | done |
 | 5 | Core booking thread | Slice 1 | in-progress |
-| 6 | Service terms & legal content | Slice 2 | planned |
+| 6 | Service terms & legal content | Slice 2 | in-progress |
 | 9 | Booking step 1: Session | Slice 2 | planned |
 | 10 | Booking step 2: Date & time | Slice 2 | planned |
 | 11 | Booking step 3: Details | Slice 2 | planned |
@@ -114,10 +114,20 @@ Spec [0004](../specs/0004-core-booking-thread/index.md) · code in `src/booking/
 
 Thicken each booking step to the full design: the consent wording it depends on, real slot rules, the encrypted details form, the real hold countdown, and the confirmed screen.
 
-### 6. Service terms & legal content · needs a decision
+### 6. Service terms & legal content · in-progress
 Draft the positioning copy, the Service terms page, and the privacy notice, refund policy and crisis protocol content that every other screen in this journey quotes or links to, marked for legal review.
 **Done when:** the is/isn't framing, the words to use/avoid, the 18+ line, and the data minimised promise are drafted once and reused, the Service terms page renders them, and `consentVersion` is wired to the data model.
-- [ ] Design it (spec): `/architect service terms & legal content`
+- [x] Design it (spec): `/architect service terms & legal content`
+- [ ] Build it: `/develop service terms & legal content`
+  - [ ] The consent path end to end: content module skeleton, version guard, checkbox, server check, stored version (AC-1, 5, 6, 7, 8)
+  - [ ] Public pages: renderer, four routes, metadata, sitemap, robots, footer (AC-2, 3, 4, 16)
+  - [ ] Single sourced numbers and the crisis notice: policy function, refund and privacy numbers, notice on pages and the confirmation email (AC-9, 12, 13)
+  - [ ] Guards and checks: word rule test, launch guard at build and boot, Playwright, migration diff, accessibility pass (AC-10, 11, 14, 15)
+- [ ] Verify it: `/check verify service terms & legal content`
+- [ ] Test it: `/test service terms & legal content`
+- [ ] Review it (fresh model): `/check review service terms & legal content`
+- [ ] Document it: `/document service terms & legal content`
+Spec [0005](../specs/0005-service-terms-legal-content/index.md) · code in `src/legal/`, `src/app/terms/`, `src/app/privacy/`, `src/app/refunds/`, `src/app/crisis/`, `src/booking/`
 
 ### 9. Booking step 1: Session · needs a decision
 Let a visitor pick a session length and see the scope reassurances before committing to a time.
