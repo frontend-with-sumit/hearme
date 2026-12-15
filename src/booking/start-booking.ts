@@ -149,10 +149,14 @@ export async function startBooking(
   );
   if (!order.ok) {
     // Free the slot at once instead of leaving it held for the full hold time.
-    await db.booking.update({
-      where: { id: bookingId },
-      data: { status: "CANCELLED", cancelledBy: "SYSTEM", cancelledAt: now },
-    });
+    // If even that fails the hold simply expires on its own, so never let it
+    // turn a clean "payment unavailable" answer into a thrown error.
+    await db.booking
+      .update({
+        where: { id: bookingId },
+        data: { status: "CANCELLED", cancelledBy: "SYSTEM", cancelledAt: now },
+      })
+      .catch(() => undefined);
     log.warn("order creation failed, hold cancelled", {
       bookingId,
       kind: order.error.kind,
