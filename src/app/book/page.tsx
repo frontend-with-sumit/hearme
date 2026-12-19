@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { generateSlots } from "@/booking/slots";
 import { BookingForm } from "@/booking/booking-form";
+import { CONSENT_VERSION } from "@/legal/content";
 import { getDb } from "@/shared/db";
 
 export const metadata = { title: "Book a session · HearMe" };
@@ -32,7 +33,7 @@ async function Slots() {
       label: slotLabel.format(slot.startsAt),
     }),
   );
-  return <BookingForm slots={slots} />;
+  return <BookingForm slots={slots} consentVersion={CONSENT_VERSION} />;
 }
 
 /// The one /book page (spec 0004, AC-1). Taken slots stay listed on purpose:

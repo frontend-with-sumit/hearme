@@ -1,21 +1,34 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useMounted } from "@/hooks/use-mounted";
+import { snippets } from "@/legal/content/snippets";
 import { RadioCard, RadioCardGroup } from "@/components/ui/radio-card-group";
 
 import { startBookingAction } from "./actions";
 
 export type SlotOption = { value: string; label: string };
 
-/// The single /book form (spec 0004, AC-1): pick a slot, give a name and email.
-/// The time zone is read from the browser; the server validates it.
-export function BookingForm({ slots }: { slots: SlotOption[] }) {
+const linkClass =
+  "touch-target text-primary hover:text-primary-hover inline-flex min-h-11 items-center underline underline-offset-4";
+
+/// The single /book form (spec 0004, AC-1): pick a slot, give a name and email,
+/// and accept the terms (spec 0005, AC-5). The time zone is read from the
+/// browser; the server validates it. `consentVersion` comes from the server page
+/// so the browser never imports the legal documents.
+export function BookingForm({
+  slots,
+  consentVersion,
+}: {
+  slots: SlotOption[];
+  consentVersion: string;
+}) {
   const [state, formAction, pending] = useActionState(
     startBookingAction,
     undefined,
@@ -24,6 +37,9 @@ export function BookingForm({ slots }: { slots: SlotOption[] }) {
   // uncontrolled fields after every form action, which would put IST back after
   // a failed submit. The browser zone is only known once hydrated.
   const mounted = useMounted();
+  // Controlled, like the time zone, so a failed submit (a taken slot, say) does
+  // not untick the box.
+  const [consent, setConsent] = useState(false);
   const timeZone = mounted
     ? Intl.DateTimeFormat().resolvedOptions().timeZone
     : "Asia/Kolkata";
@@ -73,6 +89,51 @@ export function BookingForm({ slots }: { slots: SlotOption[] }) {
         />
       </Field>
       <input type="hidden" name="timeZone" value={timeZone} readOnly />
+      <input
+        type="hidden"
+        name="consentVersion"
+        value={consentVersion}
+        readOnly
+      />
+
+      <div className="flex flex-col gap-1">
+        <Checkbox
+          name="consent"
+          checked={consent}
+          onCheckedChange={(checked) => setConsent(checked === true)}
+          label={snippets.consentLabel}
+          invalid={Boolean(errors.consent)}
+          aria-describedby={errors.consent ? "consent-error" : undefined}
+        />
+        {errors.consent ? (
+          <p
+            id="consent-error"
+            role="alert"
+            className="text-helper text-destructive"
+          >
+            {errors.consent}
+          </p>
+        ) : undefined}
+        <p className="text-helper text-muted-foreground flex flex-wrap items-center gap-x-4">
+          <span>{snippets.consentReadIntro}</span>
+          <a
+            href="/terms"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={linkClass}
+          >
+            {snippets.consentTermsLink} {snippets.opensInNewTab}
+          </a>
+          <a
+            href="/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={linkClass}
+          >
+            {snippets.consentPrivacyLink} {snippets.opensInNewTab}
+          </a>
+        </p>
+      </div>
 
       <Button type="submit" size="lg" loading={pending}>
         Continue to payment

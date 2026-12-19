@@ -1,6 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "../generated/prisma/client";
+import { CONSENT_VERSION, snippets } from "../legal/content";
 import type { PaymentProvider } from "../shared/payments/payment-provider";
 import { generateSlots } from "./slots";
 import { startBooking } from "./start-booking";
@@ -104,6 +105,8 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     preferredName: "Asha Verma",
     email: "asha@example.com",
     timeZone: "Asia/Kolkata",
+    consentAccepted: true,
+    consentVersionSeen: CONSENT_VERSION,
   });
 
   it("holds the slot, stores encrypted contact details and creates the order and Payment row", async () => {
@@ -121,6 +124,8 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     expect(booking.status).toBe("HELD");
     expect(booking.holdExpiresAt?.getTime()).toBe(now.getTime() + 10 * 60_000);
     expect(booking.emailLookupHmac).toBeTruthy();
+    // The booking records the version of the terms it accepted (spec 0005, AC-7).
+    expect(booking.consentVersion).toBe(CONSENT_VERSION);
     // No plaintext name or email in the row (AC-3).
     expect(JSON.stringify(booking)).not.toMatch(/Asha|asha@example/);
     expect(booking.payments).toMatchObject([
@@ -182,6 +187,75 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     expect(retry.ok).toBe(true);
     const held = await db.booking.findMany({ where: { status: "HELD" } });
     bookingIds.push(...held.map((b) => b.id));
+  });
+
+  describe("consent (spec 0005, AC-6)", () => {
+    /// Counts the rows a successful booking would have created.
+    const countRows = async () => ({
+      bookings: await db.booking.count(),
+      payments: await db.payment.count(),
+    });
+
+    it.each([
+      [
+        "the box is not ticked",
+        { consentAccepted: false },
+        "consentRequiredError",
+      ],
+      [
+        "the version is stale",
+        { consentVersionSeen: "2020-01-01" },
+        "consentOutdatedError",
+      ],
+      [
+        "the version is missing",
+        { consentVersionSeen: "" },
+        "consentOutdatedError",
+      ],
+      [
+        "both apply, so the unticked message wins",
+        { consentAccepted: false, consentVersionSeen: "2020-01-01" },
+        "consentRequiredError",
+      ],
+    ] as const)(
+      "rejects when %s, creating no hold, order or payment",
+      async (_name, change, message) => {
+        const before = await countRows();
+        const payments = okPayments();
+
+        const result = await startBooking(
+          { ...form(4), ...change },
+          deps(payments),
+        );
+
+        expect(result).toEqual({
+          ok: false,
+          error: {
+            kind: "INVALID_INPUT",
+            fieldErrors: { consent: snippets[message] },
+          },
+        });
+        expect(payments.createOrder).not.toHaveBeenCalled();
+        expect(await countRows()).toEqual(before);
+      },
+    );
+
+    it("reports the consent error beside the other field errors", async () => {
+      const result = await startBooking(
+        { ...form(4), email: "nope", consentAccepted: false },
+        deps(okPayments()),
+      );
+
+      expect(result).toMatchObject({
+        ok: false,
+        error: {
+          fieldErrors: {
+            email: expect.any(String),
+            consent: snippets.consentRequiredError,
+          },
+        },
+      });
+    });
   });
 
   it("rejects a time that is not a generated slot and bad fields, writing nothing", async () => {

@@ -40,7 +40,7 @@ describe("startBookingAction", () => {
     expect(redirect).toHaveBeenCalledWith("/booking/tok-1?pay=1");
   });
 
-  it("reads the four form fields as text and treats missing or file values as empty", async () => {
+  it("reads the form fields as text and treats missing or file values as empty", async () => {
     startBooking.mockResolvedValue({
       ok: false,
       error: { kind: "SLOT_TAKEN" },
@@ -60,7 +60,33 @@ describe("startBookingAction", () => {
       preferredName: "Asha",
       email: "",
       timeZone: "",
+      consentAccepted: false,
+      consentVersionSeen: "",
     });
+  });
+
+  it("reads the consent box as ticked only when it posts exactly on (spec 0005, AC-6)", async () => {
+    startBooking.mockResolvedValue({
+      ok: false,
+      error: { kind: "SLOT_TAKEN" },
+    });
+
+    const accepted = (fields: Record<string, string>) =>
+      startBookingAction(undefined, formWith(fields)).then(
+        () => startBooking.mock.lastCall?.[0],
+      );
+
+    expect(
+      await accepted({ consent: "on", consentVersion: "v" }),
+    ).toMatchObject({
+      consentAccepted: true,
+      consentVersionSeen: "v",
+    });
+    // Anything but the checkbox's own value does not count.
+    expect(await accepted({ consent: "true" })).toMatchObject({
+      consentAccepted: false,
+    });
+    expect(await accepted({})).toMatchObject({ consentAccepted: false });
   });
 
   it("returns the field errors beside the form for invalid input", async () => {

@@ -119,7 +119,7 @@ Draft the positioning copy, the Service terms page, and the privacy notice, refu
 **Done when:** the is/isn't framing, the words to use/avoid, the 18+ line, and the data minimised promise are drafted once and reused, the Service terms page renders them, and `consentVersion` is wired to the data model.
 - [x] Design it (spec): `/architect service terms & legal content`
 - [ ] Build it: `/develop service terms & legal content`
-  - [ ] The consent path end to end: content module skeleton, version guard, checkbox, server check, stored version (AC-1, 5, 6, 7, 8)
+  - [x] The consent path end to end: content module skeleton, version guard, checkbox, server check, stored version (AC-1, 5, 6, 7, 8)
   - [ ] Public pages: renderer, four routes, metadata, sitemap, robots, footer (AC-2, 3, 4, 16)
   - [ ] Single sourced numbers and the crisis notice: policy function, refund and privacy numbers, notice on pages and the confirmation email (AC-9, 12, 13)
   - [ ] Guards and checks: word rule test, launch guard at build and boot, Playwright, migration diff, accessibility pass (AC-10, 11, 14, 15)

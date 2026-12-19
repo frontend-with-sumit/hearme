@@ -2,6 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "../generated/prisma/client";
+import { CONSENT_VERSION } from "../legal/content";
 import { generateSlots } from "../booking/slots";
 import { createBookingHold } from "../shared/booking";
 import { startBooking } from "../booking/start-booking";
@@ -127,6 +128,8 @@ describe.skipIf(!url)("Razorpay webhook on real Postgres", () => {
         preferredName: "Asha Verma",
         email: "asha@example.com",
         timeZone: "Asia/Kolkata",
+        consentAccepted: true,
+        consentVersionSeen: CONSENT_VERSION,
       },
       { db, payments, now: () => now },
     );
@@ -675,7 +678,7 @@ describe.skipIf(!url)("Razorpay webhook on real Postgres", () => {
           priceInPaise: booking.priceInPaise,
           gstRatePercent: booking.gstRatePercent,
           timeZone: "Asia/Kolkata",
-          consentVersion: "tracer-0",
+          consentVersion: "test",
           startsAt: range[0].startsAt,
           endsAt: range[0].endsAt,
           holdExpiresAt: new Date(Date.now() + 600_000),

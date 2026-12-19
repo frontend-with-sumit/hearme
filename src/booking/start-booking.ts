@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { PrismaClient } from "../generated/prisma/client";
+import { CONSENT_VERSION, snippets } from "../legal/content";
 import { createBookingHold } from "../shared/booking";
 import { encryptField, hmacEmail } from "../shared/encryption";
 import { log } from "../shared/logger";
@@ -14,8 +15,6 @@ import { findSlot, generateSlots } from "./slots";
 /// cannot be created. Dependencies are passed in so tests can use a fake
 /// payment provider and a real database.
 
-/// Placeholder consent version until item 6 adds the real wording.
-export const TRACER_CONSENT_VERSION = "tracer-0";
 const DEFAULT_TIME_ZONE = "Asia/Kolkata";
 
 export type StartBookingInput = {
@@ -23,6 +22,10 @@ export type StartBookingInput = {
   preferredName: string;
   email: string;
   timeZone: string;
+  /// True only when the visitor ticked the "18 or over, accept the terms" box.
+  consentAccepted: boolean;
+  /// The consent version the form was rendered with, to detect stale terms.
+  consentVersionSeen: string;
 };
 
 export type StartBookingError =
@@ -63,20 +66,37 @@ const inputSchema = z.object({
     .transform((value) => (isValidTimeZone(value) ? value : DEFAULT_TIME_ZONE)),
 });
 
+/// The consent error to show, if any (spec 0005, AC-6). A box left unticked wins
+/// over a stale version, because the visitor must tick it again either way.
+function consentError(input: StartBookingInput): string | undefined {
+  if (!input.consentAccepted) return snippets.consentRequiredError;
+  if (input.consentVersionSeen !== CONSENT_VERSION) {
+    return snippets.consentOutdatedError;
+  }
+  return undefined;
+}
+
 /// Holds the slot and creates the payment order. On success the caller sends the
-/// visitor to /booking/<joinToken>?pay=1.
+/// visitor to /booking/<joinToken>?pay=1. Consent is checked here, on the server,
+/// before anything is written: no hold, order or payment row exists without it.
 export async function startBooking(
   rawInput: StartBookingInput,
   deps: StartBookingDeps,
 ): Promise<Result<{ joinToken: string }, StartBookingError>> {
   const parsed = inputSchema.safeParse(rawInput);
-  if (!parsed.success) {
-    const fieldErrors = Object.fromEntries(
-      parsed.error.issues.map((issue) => [
-        String(issue.path[0]),
-        issue.message,
-      ]),
-    );
+  const consent = consentError(rawInput);
+  if (!parsed.success || consent) {
+    const fieldErrors: Record<string, string> = {
+      ...(parsed.success
+        ? {}
+        : Object.fromEntries(
+            parsed.error.issues.map((issue) => [
+              String(issue.path[0]),
+              issue.message,
+            ]),
+          )),
+      ...(consent ? { consent } : {}),
+    };
     return { ok: false, error: { kind: "INVALID_INPUT", fieldErrors } };
   }
   const input = parsed.data;
@@ -123,7 +143,7 @@ export async function startBooking(
       priceInPaise: sessionType.priceInPaise,
       gstRatePercent: sessionType.gstRatePercent,
       timeZone: input.timeZone,
-      consentVersion: TRACER_CONSENT_VERSION,
+      consentVersion: CONSENT_VERSION,
       startsAt: slot.startsAt,
       endsAt: slot.endsAt,
       holdExpiresAt: new Date(

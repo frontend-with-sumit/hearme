@@ -23,6 +23,9 @@ export async function startBookingAction(
       preferredName: text(formData, "preferredName"),
       email: text(formData, "email"),
       timeZone: text(formData, "timeZone"),
+      // A ticked checkbox posts "on"; an unticked one posts nothing at all.
+      consentAccepted: formData.get("consent") === "on",
+      consentVersionSeen: text(formData, "consentVersion"),
     },
     { db: getDb(), payments: getPaymentProvider(), now: () => new Date() },
   );

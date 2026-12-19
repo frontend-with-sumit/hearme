@@ -1,6 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "../generated/prisma/client";
+import { CONSENT_VERSION } from "../legal/content";
 import type { CalendarProvider } from "../shared/calendar/calendar-provider";
 import type { EmailProvider } from "../shared/email/email-provider";
 import type { PaymentProvider } from "../shared/payments/payment-provider";
@@ -95,6 +96,8 @@ describe.skipIf(!url)("booking/confirmed steps on real Postgres", () => {
         preferredName: "Asha Verma",
         email: "asha@example.com",
         timeZone: "Asia/Kolkata",
+        consentAccepted: true,
+        consentVersionSeen: CONSENT_VERSION,
       },
       { db, payments, now: () => now },
     );
