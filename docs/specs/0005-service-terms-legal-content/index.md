@@ -141,8 +141,8 @@ Order follows Tracer Bullet: first prove the thinnest real consent path end to e
 - [x] 4. Add the shared footer to the root layout, satisfies **AC-4**.
 - [x] 5. Make numbers single sourced: render them into the refund and privacy pages, extract `ensureCancellationPolicy(db, now)` with its zod schema and audit entry, call it from `prisma/seed.ts`, make the integration tests use it, and add the matching test, satisfies **AC-9**.
 - [x] 6. Build the crisis notice component and `crisisText()`, mount them on `/crisis`, `/book` and the status page, add the text and Terms link to the confirmation email, add the placeholder help resources sections, satisfies **AC-12**, **AC-13**.
-- [ ] 7. Add the word rule test with the `legal-copy-allow` marker, satisfies **AC-10**.
-- [ ] 8. Add the pure launch guard, call it from a `prebuild` script in `package.json` and from `src/instrumentation.ts`, and test test keys, live keys, and each kind of blocker, satisfies **AC-11**.
+- [x] 7. Add the word rule test with the `legal-copy-allow` marker, satisfies **AC-10**.
+- [x] 8. Add the pure launch guard, call it from a `prebuild` script in `package.json` and from `src/instrumentation.ts`, and test test keys, live keys, and each kind of blocker, satisfies **AC-11**.
 - [ ] 9. Add the Playwright check and a seed step before it in the CI e2e job, run `prisma migrate diff`, and run the accessibility pass on the four pages, satisfies **AC-14**, **AC-15**.
 
 ## Consequences

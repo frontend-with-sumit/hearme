@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "next dev",
     "dev:inngest": "npx --ignore-scripts=false inngest-cli@latest dev --no-discovery -u http://localhost:3000/api/inngest",
+    "prebuild": "tsx scripts/check-legal-launch.ts",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
