@@ -2,6 +2,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "../generated/prisma/client";
 import { CONSENT_VERSION } from "../legal/content";
+import { ensureCancellationPolicy } from "../legal/policy";
 import type { CalendarProvider } from "../shared/calendar/calendar-provider";
 import type { EmailProvider } from "../shared/email/email-provider";
 import type { PaymentProvider } from "../shared/payments/payment-provider";
@@ -64,11 +65,7 @@ describe.skipIf(!url)("booking/confirmed steps on real Postgres", () => {
         },
       });
     }
-    if ((await db.cancellationPolicy.count()) === 0) {
-      await db.cancellationPolicy.create({
-        data: { effectiveFrom: new Date(0), rules: {} },
-      });
-    }
+    await ensureCancellationPolicy(db, new Date());
   });
 
   afterAll(async () => {

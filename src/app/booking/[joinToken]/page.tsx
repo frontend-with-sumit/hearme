@@ -9,6 +9,7 @@ import { StatusRefresher } from "@/booking/status-refresher";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { CrisisNotice } from "@/legal/crisis-notice";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { getDb } from "@/shared/db";
 import { getEnv } from "@/shared/env";
@@ -195,6 +196,7 @@ export default function BookingPage(props: PageProps<"/booking/[joinToken]">) {
       <Suspense fallback={<p className="text-muted-foreground">Loading…</p>}>
         <Status params={props.params} searchParams={props.searchParams} />
       </Suspense>
+      <CrisisNotice />
     </div>
   );
 }

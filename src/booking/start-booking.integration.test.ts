@@ -2,6 +2,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "../generated/prisma/client";
 import { CONSENT_VERSION, snippets } from "../legal/content";
+import { ensureCancellationPolicy } from "../legal/policy";
 import type { PaymentProvider } from "../shared/payments/payment-provider";
 import { generateSlots } from "./slots";
 import { startBooking } from "./start-booking";
@@ -64,11 +65,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
         },
       });
     }
-    if ((await db.cancellationPolicy.count()) === 0) {
-      await db.cancellationPolicy.create({
-        data: { effectiveFrom: new Date(0), rules: {} },
-      });
-    }
+    await ensureCancellationPolicy(db, new Date());
     // A random "today" far ahead keeps runs apart from each other and from dev data.
     now = new Date(
       Date.UTC(2100, 0, 1) + Math.floor(Math.random() * 3000) * 86_400_000,

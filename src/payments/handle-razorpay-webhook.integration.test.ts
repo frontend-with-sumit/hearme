@@ -3,6 +3,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "../generated/prisma/client";
 import { CONSENT_VERSION } from "../legal/content";
+import { ensureCancellationPolicy } from "../legal/policy";
 import { generateSlots } from "../booking/slots";
 import { createBookingHold } from "../shared/booking";
 import { startBooking } from "../booking/start-booking";
@@ -78,11 +79,7 @@ describe.skipIf(!url)("Razorpay webhook on real Postgres", () => {
         },
       });
     }
-    if ((await db.cancellationPolicy.count()) === 0) {
-      await db.cancellationPolicy.create({
-        data: { effectiveFrom: new Date(0), rules: {} },
-      });
-    }
+    await ensureCancellationPolicy(db, new Date());
   });
 
   afterAll(async () => {

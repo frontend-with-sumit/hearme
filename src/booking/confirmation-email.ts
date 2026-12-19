@@ -1,6 +1,10 @@
 /// The plain confirmation email (spec 0004, AC-12). A pure string template over
 /// stored values: same input, same output, which Resend's idempotency needs on a
-/// retry. Never includes a note, a name or any other personal field.
+/// retry. Never includes a note, a name or any other personal field. It carries
+/// the crisis notice and a link to the Service terms (spec 0005, AC-12).
+
+import { snippets } from "../legal/content/snippets";
+import { crisisText } from "../legal/crisis-text";
 
 export type ConfirmationEmailInput = {
   startsAt: Date;
@@ -8,6 +12,8 @@ export type ConfirmationEmailInput = {
   timeZone: string;
   meetLink: string | undefined;
   statusUrl: string;
+  /// The absolute link to the Service terms page.
+  termsUrl: string;
 };
 
 const format = (timeZone: string, date: Date) =>
@@ -39,6 +45,10 @@ export function renderConfirmationEmail(input: ConfirmationEmailInput): {
       ? `Join on Google Meet: ${input.meetLink}`
       : "Your video link is not ready yet. We will send it before your session.",
     `Booking status: ${input.statusUrl}`,
+    "",
+    crisisText(),
+    "",
+    `${snippets.termsLinkIntro} ${input.termsUrl}`,
   ];
   return {
     subject: "Your HearMe session is confirmed",

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaClient } from "../generated/prisma/client";
+import { ensureCancellationPolicy } from "../legal/policy";
 import { createBookingHold } from "./booking";
 import type { CreateBookingHoldInput } from "./booking";
 
@@ -58,12 +59,7 @@ describe.skipIf(!url)("createBookingHold on real Postgres", () => {
         },
       });
     }
-    const policy =
-      (await db.cancellationPolicy.findFirst()) ??
-      (await db.cancellationPolicy.create({
-        data: { effectiveFrom: new Date(), rules: {} },
-      }));
-    policyId = policy.id;
+    ({ policyId } = await ensureCancellationPolicy(db, new Date()));
   });
 
   afterAll(async () => {

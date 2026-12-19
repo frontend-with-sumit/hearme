@@ -218,6 +218,7 @@ async function sendConfirmationEmail(
         ? booking.meetLink
         : undefined,
     statusUrl: `${deps.appBaseUrl}/booking/${booking.joinToken}`,
+    termsUrl: `${deps.appBaseUrl}/terms`,
   });
   const to = decryptField(
     booking.clientEmail as Envelope,

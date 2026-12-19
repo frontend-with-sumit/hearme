@@ -6,6 +6,7 @@ const base = {
   timeZone: "Asia/Kolkata",
   meetLink: "https://meet.google.com/abc-defg-hij",
   statusUrl: "https://hearme.test/booking/tok",
+  termsUrl: "https://hearme.test/terms",
 };
 
 describe("renderConfirmationEmail", () => {
@@ -15,6 +16,11 @@ describe("renderConfirmationEmail", () => {
     expect(text).toContain(base.meetLink);
     expect(text).toContain(base.statusUrl);
     expect(text).not.toContain("your time");
+  });
+  it("carries the crisis notice and the link to the Service terms (spec 0005, AC-12)", () => {
+    const { text } = renderConfirmationEmail(base);
+    expect(text).toContain("not an emergency service");
+    expect(text).toContain("Service terms: https://hearme.test/terms");
   });
   it("adds the client's own time zone when it differs", () => {
     const { text } = renderConfirmationEmail({

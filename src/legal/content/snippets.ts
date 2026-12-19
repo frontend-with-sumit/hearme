@@ -70,6 +70,10 @@ export const snippets = {
   crisisHelpIntro:
     "If you are in immediate danger, or may harm yourself, please contact your local emergency number or one of these helplines now.",
   helplinePlaceholder: "Helpline details to be added",
+  crisisNoticeTitle: "If you need help right now",
+  helplineCheckedOn: "checked on",
+  /// Introduces the Terms link in the confirmation email.
+  termsLinkIntro: "Service terms:",
 
   /// The consent checkbox on /book (AC-5, AC-6).
   consentLabel:

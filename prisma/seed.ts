@@ -6,11 +6,13 @@ import { config } from "dotenv";
 config({ path: join(__dirname, "../.env.development.local") });
 config({ path: join(__dirname, "../.env") });
 
+import { ensureCancellationPolicy } from "../src/legal/policy";
 import { getDb } from "../src/shared/db";
 
 /// Seeds the three singleton/default rows later features need from day one
 /// (spec 0002, Build plan task 6): a default SessionType, AvailabilitySettings,
-/// and the CancellationPolicy in force as of now. Idempotent: safe to re-run.
+/// and the CancellationPolicy in force as of now (its rules come from the legal
+/// settings, spec 0005). Idempotent: safe to re-run.
 
 async function main() {
   const db = getDb();
@@ -45,15 +47,9 @@ async function main() {
     });
   }
 
-  const policyCount = await db.cancellationPolicy.count();
-  if (policyCount === 0) {
-    await db.cancellationPolicy.create({
-      data: {
-        effectiveFrom: new Date(),
-        rules: {},
-      },
-    });
-  }
+  // The refund window comes from the legal settings, so the page and the
+  // policy row cannot disagree (spec 0005, AC-9).
+  await ensureCancellationPolicy(db, new Date());
 }
 
 main()
