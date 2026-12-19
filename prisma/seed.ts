@@ -3,7 +3,7 @@ import { config } from "dotenv";
 
 // Resolve relative to this file, not process.cwd(): the Prisma CLI may
 // spawn the seed command from a different working directory.
-config({ path: join(__dirname, "../.env.local") });
+config({ path: join(__dirname, "../.env.development.local") });
 config({ path: join(__dirname, "../.env") });
 
 import { getDb } from "../src/shared/db";

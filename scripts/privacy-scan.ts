@@ -37,7 +37,7 @@ export async function findPlaintext(
 }
 
 async function main(): Promise<void> {
-  config({ path: join(__dirname, "../.env.local") });
+  config({ path: join(__dirname, "../.env.development.local") });
   const needles = process.argv.slice(2).filter(Boolean);
   if (needles.length === 0) {
     throw new Error('Pass at least one value to look for, e.g. "Asha Verma"');

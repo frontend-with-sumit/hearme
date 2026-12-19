@@ -11,9 +11,9 @@ import { Pool } from "pg";
 /// It reads DATABASE_URL, the database the app itself writes to.
 /// It needs Razorpay test keys, and refuses any app url that is not localhost
 /// unless you pass --tunnel for an ngrok address. Each deployed environment must
-/// use its own webhook secret, never the one in .env.local.
+/// use its own webhook secret, never the one in .env.development.local.
 
-config({ path: join(__dirname, "../.env.local") });
+config({ path: join(__dirname, "../.env.development.local") });
 
 const SAFE_HOST = /^(localhost|127\.0\.0\.1|.+\.ngrok-free\.(app|dev))$/;
 
