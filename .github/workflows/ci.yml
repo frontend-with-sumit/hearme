@@ -106,7 +106,14 @@ jobs:
 
       - run: pnpm test
 
+      # /book and the booking page read the seeded session type, availability
+      # settings and cancellation policy, so the e2e run needs them (spec 0005,
+      # AC-15). The app talks to this plain Postgres through the pg adapter.
+      - name: Seed the database
+        run: pnpm exec prisma db seed
+
       # Plays the built app (`next start`) in a browser: own origin only,
-      # theme without cookies, no flash, skip link, forced colours.
+      # theme without cookies, no flash, skip link, forced colours, the legal
+      # pages and the consent box.
       - name: App level checks
         run: pnpm test:e2e

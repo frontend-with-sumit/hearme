@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -33,12 +33,10 @@ export function BookingForm({
     startBookingAction,
     undefined,
   );
-  // Rendered as the input's value, not set into the DOM: React 19 resets
-  // uncontrolled fields after every form action, which would put IST back after
-  // a failed submit. The browser zone is only known once hydrated.
+  // Rendered as the input's value, not set into the DOM, because the browser
+  // zone is only known once hydrated.
   const mounted = useMounted();
-  // Controlled, like the time zone, so a failed submit (a taken slot, say) does
-  // not untick the box.
+  // Controlled, so a failed submit (a taken slot, say) does not untick the box.
   const [consent, setConsent] = useState(false);
   const timeZone = mounted
     ? Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -47,7 +45,19 @@ export function BookingForm({
   const errors = state?.fieldErrors ?? {};
 
   return (
-    <form action={formAction} className="flex w-full flex-col gap-6">
+    <form
+      // Not `action={formAction}`: React 19 resets the form after every action,
+      // and the checkbox (Radix) unticks itself on that reset, as do the name,
+      // email and chosen time. Submitting through a transition runs the same
+      // action without the reset, so a visitor who forgot the box does not
+      // retype everything (spec 0005, AC-5).
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        startTransition(() => formAction(data));
+      }}
+      className="flex w-full flex-col gap-6"
+    >
       {state?.message ? (
         <Alert tone="danger">{state.message}</Alert>
       ) : undefined}
