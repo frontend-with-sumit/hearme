@@ -56,6 +56,7 @@ describe("startBookingAction", () => {
     );
 
     expect(startBooking.mock.calls[0][0]).toEqual({
+      sessionTypeId: "",
       slotStart: "2030-01-01T04:30:00.000Z",
       preferredName: "Asha",
       email: "",

@@ -6,6 +6,7 @@ import { CONSENT_VERSION } from "../legal/content";
 import { ensureCancellationPolicy } from "../legal/policy";
 import { generateSlots } from "../booking/slots";
 import { createBookingHold } from "../shared/booking";
+import { ensureSessionTypes } from "../booking/session-types";
 import { startBooking } from "../booking/start-booking";
 import type { PaymentProvider } from "../shared/payments/payment-provider";
 import { handleRazorpayWebhook } from "./handle-razorpay-webhook";
@@ -31,6 +32,7 @@ const sign = (body: string) =>
 
 describe.skipIf(!url)("Razorpay webhook on real Postgres", () => {
   let db: PrismaClient;
+  let sessionTypeId30: string;
   const bookingIds: string[] = [];
   const eventIds: string[] = [];
   let counter = 0;
@@ -55,16 +57,10 @@ describe.skipIf(!url)("Razorpay webhook on real Postgres", () => {
       APP_BASE_URL: "http://localhost:3000",
     });
     db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
-    if ((await db.sessionType.count()) === 0) {
-      await db.sessionType.create({
-        data: {
-          name: "30 minute session",
-          durationMinutes: 30,
-          priceInPaise: 150000,
-          gstRatePercent: 18,
-        },
-      });
-    }
+    await ensureSessionTypes(db);
+    sessionTypeId30 = (
+      await db.sessionType.findFirstOrThrow({ where: { durationMinutes: 30 } })
+    ).id;
     if ((await db.availabilitySettings.count()) === 0) {
       await db.availabilitySettings.create({
         data: {
@@ -121,6 +117,7 @@ describe.skipIf(!url)("Razorpay webhook on real Postgres", () => {
     );
     const result = await startBooking(
       {
+        sessionTypeId: sessionTypeId30,
         slotStart: generateSlots(now, 30)[0].startsAt.toISOString(),
         preferredName: "Asha Verma",
         email: "asha@example.com",

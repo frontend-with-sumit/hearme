@@ -117,6 +117,8 @@ enum BookingOutcome {
 model SessionType {
   id              String  @id @default(uuid())
   name            String
+  /// The short line after the length on a booking card, for example "one thing off your chest". Empty means none.
+  tagline         String  @default("")
   durationMinutes Int
   priceInPaise    Int
   gstRatePercent  Int

@@ -14,4 +14,4 @@ export const NOTE_RETENTION_DAYS = 7;
 /// The version of the legal text a booking accepted: `YYYY-MM-DD`, or
 /// `YYYY-MM-DD-N` for a second change on the same day. Bump it, and add an entry
 /// to `consent-history.json`, with every change to the text (AC-8).
-export const CONSENT_VERSION = "2026-12-20-2";
+export const CONSENT_VERSION = "2026-12-22";

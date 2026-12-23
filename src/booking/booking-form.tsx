@@ -13,7 +13,10 @@ import { RadioCard, RadioCardGroup } from "@/components/ui/radio-card-group";
 
 import { startBookingAction } from "./actions";
 
-export type SlotOption = { value: string; label: string };
+/// `endsAt` is the slot's end as an ISO time. It is shown nowhere; it goes on the
+/// card as `data-ends-at` so the e2e run can check the length follows the chosen
+/// session (spec 0006, AC-12).
+export type SlotOption = { value: string; label: string; endsAt: string };
 
 const linkClass =
   "touch-target text-primary hover:text-primary-hover inline-flex min-h-11 items-center underline underline-offset-4";
@@ -25,9 +28,13 @@ const linkClass =
 export function BookingForm({
   slots,
   consentVersion,
+  sessionTypeId,
 }: {
   slots: SlotOption[];
   consentVersion: string;
+  /// The session chosen on step 1 (spec 0006); the server reads the length and
+  /// price from this row, so only the id goes in the form.
+  sessionTypeId: string;
 }) {
   const [state, formAction, pending] = useActionState(
     startBookingAction,
@@ -61,6 +68,20 @@ export function BookingForm({
       {state?.message ? (
         <Alert tone="danger">{state.message}</Alert>
       ) : undefined}
+      {errors.session ? (
+        <Alert tone="danger">
+          <p>{errors.session}</p>
+          <a href="/book" className={linkClass}>
+            {snippets.chooseAgainLink}
+          </a>
+        </Alert>
+      ) : undefined}
+      <input
+        type="hidden"
+        name="sessionTypeId"
+        value={sessionTypeId}
+        readOnly
+      />
 
       <fieldset className="flex flex-col gap-3">
         <legend className="text-label mb-3">Choose a time (IST)</legend>
@@ -70,6 +91,7 @@ export function BookingForm({
               key={slot.value}
               value={slot.value}
               title={slot.label}
+              data-ends-at={slot.endsAt}
               aria-invalid={errors.slotStart ? true : undefined}
             />
           ))}

@@ -87,6 +87,35 @@ export const snippets = {
   consentOutdatedError:
     "Our terms were updated. Please read and accept them again.",
 
+  /// Booking step 1, "choose a session" (spec 0006, AC-8). Figma wording, draft
+  /// copy until a person reviews it. Plain strings: `{tokens}` are filled in at
+  /// render by `fillTokens` (src/booking/fill-tokens.ts), never here, because the
+  /// fingerprint cannot hold a function.
+  bookStepQuestion: "How long would you like to talk?",
+  bookStepHint:
+    "You can't pick wrong. If you're unsure, 60 minutes means you won't feel rushed.",
+  bookBackLabel: "Back",
+  bookProgressShort: "{step}/{total}",
+  bookProgressLabel: "Step {step} of {total}",
+  sessionLength: "{minutes} minutes",
+  beforeYouBookLabel: "Before you book",
+  whatThisIs:
+    "What this is: a private conversation, a listening ear and a general perspective. You make your own decisions.",
+  whatItIsnt:
+    "What it isn't: therapy, counselling, diagnosis, or medical, legal, investment or emergency help.",
+  plainTermsLink: "Read the service terms in plain words",
+  tickMeet: "On Google Meet. Camera optional. Never recorded.",
+  tickAge: "18+ only. No account needed.",
+  tickRefund: "Full refund if you cancel {hours}h or more before.",
+  chooseTimeButton: "Choose a time",
+  /// Step 2 placeholder heading (it was the page heading before spec 0006).
+  bookStepTimeHeading: "Book a session",
+  chooseSessionError: "Please choose how long you would like to talk.",
+  sessionUnavailableError:
+    "That session is not available. Please choose again.",
+  chooseAgainLink: "Choose a session again",
+  bookingClosed: "Booking is not open right now. Please check back soon.",
+
   /// The legal pages (AC-2).
   draftBanner: "Draft, not yet reviewed",
   toBeWritten: "To be written",

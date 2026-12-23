@@ -19,6 +19,7 @@ export async function startBookingAction(
 ): Promise<BookingFormState> {
   const result = await startBooking(
     {
+      sessionTypeId: text(formData, "sessionTypeId"),
       slotStart: text(formData, "slotStart"),
       preferredName: text(formData, "preferredName"),
       email: text(formData, "email"),

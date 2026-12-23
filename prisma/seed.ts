@@ -6,30 +6,20 @@ import { config } from "dotenv";
 config({ path: join(__dirname, "../.env.development.local") });
 config({ path: join(__dirname, "../.env") });
 
+import { ensureSessionTypes } from "../src/booking/session-types";
 import { ensureCancellationPolicy } from "../src/legal/policy";
 import { getDb } from "../src/shared/db";
 
 /// Seeds the three singleton/default rows later features need from day one
-/// (spec 0002, Build plan task 6): a default SessionType, AvailabilitySettings,
+/// (spec 0002, Build plan task 6): the launch SessionTypes (spec 0006), AvailabilitySettings,
 /// and the CancellationPolicy in force as of now (its rules come from the legal
 /// settings, spec 0005). Idempotent: safe to re-run.
 
 async function main() {
   const db = getDb();
 
-  const sessionTypeCount = await db.sessionType.count();
-  if (sessionTypeCount === 0) {
-    await db.sessionType.create({
-      data: {
-        name: "30 minute session",
-        durationMinutes: 30,
-        priceInPaise: 150000,
-        gstRatePercent: 18,
-        isBookable: true,
-        sortOrder: 0,
-      },
-    });
-  }
+  // The two launch sessions, matched by length; existing rows are never changed.
+  await ensureSessionTypes(db);
 
   const availabilityCount = await db.availabilitySettings.count();
   if (availabilityCount === 0) {

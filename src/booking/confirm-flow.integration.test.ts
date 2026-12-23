@@ -9,6 +9,7 @@ import type { PaymentProvider } from "../shared/payments/payment-provider";
 import { calendarStep, emailStep } from "./confirm-flow";
 import type { ConfirmDeps } from "./confirm-flow";
 import { generateSlots } from "./slots";
+import { ensureSessionTypes } from "./session-types";
 import { startBooking } from "./start-booking";
 
 /// Real Postgres tests for the booking/confirmed steps with stubbed adapters
@@ -19,6 +20,7 @@ const KEY = Buffer.alloc(32, 7).toString("base64");
 
 describe.skipIf(!url)("booking/confirmed steps on real Postgres", () => {
   let db: PrismaClient;
+  let sessionTypeId30: string;
   const bookingIds: string[] = [];
 
   beforeAll(async () => {
@@ -41,16 +43,10 @@ describe.skipIf(!url)("booking/confirmed steps on real Postgres", () => {
       APP_BASE_URL: "http://localhost:3000",
     });
     db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
-    if ((await db.sessionType.count()) === 0) {
-      await db.sessionType.create({
-        data: {
-          name: "30 minute session",
-          durationMinutes: 30,
-          priceInPaise: 150000,
-          gstRatePercent: 18,
-        },
-      });
-    }
+    await ensureSessionTypes(db);
+    sessionTypeId30 = (
+      await db.sessionType.findFirstOrThrow({ where: { durationMinutes: 30 } })
+    ).id;
     if ((await db.availabilitySettings.count()) === 0) {
       await db.availabilitySettings.create({
         data: {
@@ -89,6 +85,7 @@ describe.skipIf(!url)("booking/confirmed steps on real Postgres", () => {
     };
     const started = await startBooking(
       {
+        sessionTypeId: sessionTypeId30,
         slotStart: generateSlots(now, 30)[0].startsAt.toISOString(),
         preferredName: "Asha Verma",
         email: "asha@example.com",

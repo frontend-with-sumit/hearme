@@ -7,6 +7,7 @@ import { encryptField, hmacEmail } from "../shared/encryption";
 import { log } from "../shared/logger";
 import type { PaymentProvider } from "../shared/payments/payment-provider";
 import type { Result } from "../shared/result";
+import { priceIncludingGst } from "./price";
 import { findSlot, generateSlots } from "./slots";
 
 /// The server side of "submit the /book form" (spec 0004, AC-1 to AC-4): validate,
@@ -18,6 +19,9 @@ import { findSlot, generateSlots } from "./slots";
 const DEFAULT_TIME_ZONE = "Asia/Kolkata";
 
 export type StartBookingInput = {
+  /// The session type the visitor chose on step 1 (spec 0006). Only an id: the
+  /// length and price are read from that row, never from the browser.
+  sessionTypeId: string;
   slotStart: string;
   preferredName: string;
   email: string;
@@ -48,7 +52,11 @@ function isValidTimeZone(value: string): boolean {
   }
 }
 
+/// The one message for a missing, unknown or not bookable session (spec 0006, AC-5).
+const SESSION_ERROR = snippets.sessionUnavailableError;
+
 const inputSchema = z.object({
+  sessionTypeId: z.uuid({ message: SESSION_ERROR }),
   slotStart: z.iso.datetime({ message: "Choose a time" }),
   preferredName: z
     .string()
@@ -91,7 +99,10 @@ export async function startBooking(
         ? {}
         : Object.fromEntries(
             parsed.error.issues.map((issue) => [
-              String(issue.path[0]),
+              // The form field is `sessionTypeId`; the error key is `session`.
+              issue.path[0] === "sessionTypeId"
+                ? "session"
+                : String(issue.path[0]),
               issue.message,
             ]),
           )),
@@ -104,15 +115,25 @@ export async function startBooking(
   const now = deps.now();
 
   const sessionType = await db.sessionType.findFirst({
-    where: { isBookable: true },
-    orderBy: { sortOrder: "asc" },
+    where: { id: input.sessionTypeId, isBookable: true },
   });
+  if (!sessionType) {
+    // An unknown or retired session is something the visitor can fix by choosing
+    // again; nothing has been written yet.
+    return {
+      ok: false,
+      error: {
+        kind: "INVALID_INPUT",
+        fieldErrors: { session: SESSION_ERROR },
+      },
+    };
+  }
   const policy = await db.cancellationPolicy.findFirst({
     where: { effectiveFrom: { lte: now } },
     orderBy: { effectiveFrom: "desc" },
   });
   const availability = await db.availabilitySettings.findFirst();
-  if (!sessionType || !policy || !availability) {
+  if (!policy || !availability) {
     // Missing seed data is a setup error, not something a visitor can fix.
     throw new Error("Seed data is missing: run the database seed");
   }
@@ -131,6 +152,11 @@ export async function startBooking(
     };
   }
 
+  // The amount charged: the same function the step 1 cards use (spec 0006, AC-6).
+  const totalInPaise = priceIncludingGst(
+    sessionType.priceInPaise,
+    sessionType.gstRatePercent,
+  );
   const bookingId = randomUUID();
   const hold = await createBookingHold(
     {
@@ -161,7 +187,7 @@ export async function startBooking(
 
   const order = await payments.createOrder(
     {
-      amountInPaise: sessionType.priceInPaise,
+      amountInPaise: totalInPaise,
       currency: "INR",
       receipt: bookingId,
     },
@@ -190,7 +216,7 @@ export async function startBooking(
       data: {
         bookingId,
         razorpayOrderId: order.value.orderId,
-        amountInPaise: sessionType.priceInPaise,
+        amountInPaise: totalInPaise,
         status: "CREATED",
         idempotencyKey: `order-${bookingId}`,
       },

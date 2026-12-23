@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { Client } from "pg";
 
 // App level checks for the legal pages, the footer and the consent box
@@ -13,6 +13,15 @@ const PAGES = [
   { path: "/refunds", title: "Refund policy" },
   { path: "/crisis", title: "Urgent help" },
 ] as const;
+
+/// Goes to step 1, picks the first session and presses "Choose a time", which
+/// lands on the booking form (step 2, spec 0006).
+async function openBookingForm(page: Page) {
+  await page.goto("/book");
+  await page.getByRole("radio").first().check({ force: true });
+  await page.getByRole("button", { name: "Choose a time" }).click();
+  await expect(page).toHaveURL(/\/book\?step=time&session=/);
+}
 
 for (const { path, title } of PAGES) {
   test(`${path} has one heading, a draft banner and noindex`, async ({
@@ -184,7 +193,7 @@ test.describe("the consent box on /book", () => {
   const MESSAGE = "Please confirm you are 18 or over and accept the terms.";
 
   test("opens the two documents in a new tab", async ({ page }) => {
-    await page.goto("/book");
+    await openBookingForm(page);
 
     for (const [name, href] of [
       ["Service terms", "/terms"],
@@ -200,7 +209,7 @@ test.describe("the consent box on /book", () => {
   test("an unticked box blocks the booking with a visible error and keeps what was typed", async ({
     page,
   }) => {
-    await page.goto("/book");
+    await openBookingForm(page);
     await expect(page.getByRole("checkbox")).not.toBeChecked();
 
     await page.getByRole("radio").first().check({ force: true });
@@ -215,7 +224,7 @@ test.describe("the consent box on /book", () => {
       "aria-invalid",
       "true",
     );
-    await expect(page).toHaveURL(/\/book$/);
+    await expect(page).toHaveURL(/\/book\?step=time&session=/);
     // The visitor does not have to start again.
     await expect(page.getByLabel("Preferred name")).toHaveValue("Asha");
     await expect(page.getByLabel("Email")).toHaveValue("asha@example.com");
@@ -225,7 +234,7 @@ test.describe("the consent box on /book", () => {
   test("a ticked box stays ticked after the server rejects the form", async ({
     page,
   }) => {
-    await page.goto("/book");
+    await openBookingForm(page);
     await page.getByRole("radio").first().check({ force: true });
     await page.getByLabel("Preferred name").fill("Asha");
     await page.getByLabel("Email").fill("asha@example.com");

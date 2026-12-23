@@ -4,7 +4,9 @@ import { PrismaClient } from "../generated/prisma/client";
 import { CONSENT_VERSION, snippets } from "../legal/content";
 import { ensureCancellationPolicy } from "../legal/policy";
 import type { PaymentProvider } from "../shared/payments/payment-provider";
+import { priceIncludingGst } from "./price";
 import { generateSlots } from "./slots";
+import { ensureSessionTypes } from "./session-types";
 import { startBooking } from "./start-booking";
 import type { StartBookingDeps } from "./start-booking";
 
@@ -17,8 +19,10 @@ const KEY = Buffer.alloc(32, 7).toString("base64");
 
 describe.skipIf(!url)("startBooking on real Postgres", () => {
   let db: PrismaClient;
+  let sessionTypeId30: string;
   let now: Date;
   const bookingIds: string[] = [];
+  const extraSessionTypeIds: string[] = [];
 
   beforeAll(async () => {
     Object.assign(process.env, {
@@ -41,16 +45,10 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     });
     db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
     // Idempotent seed rows, as prisma/seed.ts does.
-    if ((await db.sessionType.count()) === 0) {
-      await db.sessionType.create({
-        data: {
-          name: "30 minute session",
-          durationMinutes: 30,
-          priceInPaise: 150000,
-          gstRatePercent: 18,
-        },
-      });
-    }
+    await ensureSessionTypes(db);
+    sessionTypeId30 = (
+      await db.sessionType.findFirstOrThrow({ where: { durationMinutes: 30 } })
+    ).id;
     if ((await db.availabilitySettings.count()) === 0) {
       await db.availabilitySettings.create({
         data: {
@@ -76,6 +74,9 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     if (db) {
       await db.payment.deleteMany({ where: { bookingId: { in: bookingIds } } });
       await db.booking.deleteMany({ where: { id: { in: bookingIds } } });
+      await db.sessionType.deleteMany({
+        where: { id: { in: extraSessionTypeIds } },
+      });
       await db.$disconnect();
     }
   });
@@ -98,6 +99,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     generateSlots(now, 30)[index].startsAt.toISOString();
 
   const form = (index: number) => ({
+    sessionTypeId: sessionTypeId30,
     slotStart: slot(index),
     preferredName: "Asha Verma",
     email: "asha@example.com",
@@ -285,6 +287,114 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
       },
     });
     expect(await db.booking.count()).toBe(before);
+  });
+
+  it("rejects a missing, unknown or not bookable session with fieldErrors.session, creating no hold, order or payment (spec 0006, AC-5)", async () => {
+    const retired = await db.sessionType.create({
+      data: {
+        name: "retired",
+        durationMinutes: 45,
+        priceInPaise: 1000,
+        gstRatePercent: 0,
+        isBookable: false,
+      },
+    });
+    extraSessionTypeIds.push(retired.id);
+    const bookings = await db.booking.count();
+    const payments = await db.payment.count();
+    const provider = okPayments();
+
+    const outcomes = await Promise.all(
+      ["", "not-a-uuid", crypto.randomUUID(), retired.id].map((id) =>
+        startBooking({ ...form(4), sessionTypeId: id }, deps(provider)),
+      ),
+    );
+
+    for (const outcome of outcomes) {
+      expect(outcome).toEqual({
+        ok: false,
+        error: {
+          kind: "INVALID_INPUT",
+          fieldErrors: { session: snippets.sessionUnavailableError },
+        },
+      });
+    }
+    expect(provider.createOrder).not.toHaveBeenCalled();
+    expect(await db.booking.count()).toBe(bookings);
+    expect(await db.payment.count()).toBe(payments);
+  });
+
+  it("books the chosen 60 minute session: 60 minute slots, that row's snapshot and amount (spec 0006, AC-3, AC-5)", async () => {
+    const sixty = await db.sessionType.findFirstOrThrow({
+      where: { durationMinutes: 60 },
+    });
+    const first = generateSlots(now, 60)[9];
+
+    const result = await startBooking(
+      {
+        ...form(9),
+        sessionTypeId: sixty.id,
+        slotStart: first.startsAt.toISOString(),
+      },
+      deps(okPayments()),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const booking = await db.booking.findUniqueOrThrow({
+      where: { joinToken: result.value.joinToken },
+      include: { payments: true },
+    });
+    bookingIds.push(booking.id);
+    expect(booking.sessionTypeId).toBe(sixty.id);
+    const [range] = await db.$queryRaw<{ seconds: number }[]>`
+      SELECT EXTRACT(EPOCH FROM (upper("timeRange") - lower("timeRange")))::int AS seconds
+      FROM "Booking" WHERE id = ${booking.id}`;
+    expect(range?.seconds).toBe(60 * 60);
+    expect(booking.priceInPaise).toBe(sixty.priceInPaise);
+    expect(booking.payments[0]?.amountInPaise).toBe(
+      priceIncludingGst(sixty.priceInPaise, sixty.gstRatePercent),
+    );
+  });
+
+  it("charges the price including GST while storing the price before GST (spec 0006, AC-6)", async () => {
+    const taxed = await db.sessionType.create({
+      data: {
+        name: "taxed",
+        durationMinutes: 30,
+        priceInPaise: 100000,
+        gstRatePercent: 18,
+        isBookable: true,
+        sortOrder: 99,
+      },
+    });
+    extraSessionTypeIds.push(taxed.id);
+    const later = new Date(now.getTime() + 40 * 86_400_000);
+    const payments = okPayments();
+
+    const result = await startBooking(
+      {
+        ...form(0),
+        sessionTypeId: taxed.id,
+        slotStart: generateSlots(later, 30)[0].startsAt.toISOString(),
+      },
+      { db, payments, now: () => later },
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const booking = await db.booking.findUniqueOrThrow({
+      where: { joinToken: result.value.joinToken },
+      include: { payments: true },
+    });
+    bookingIds.push(booking.id);
+    expect(booking.priceInPaise).toBe(100000);
+    expect(booking.gstRatePercent).toBe(18);
+    expect(booking.payments[0]?.amountInPaise).toBe(118000);
+    expect(payments.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ amountInPaise: 118000 }),
+      `order-${booking.id}`,
+    );
   });
 
   it("falls back to Asia/Kolkata for an unknown time zone", async () => {

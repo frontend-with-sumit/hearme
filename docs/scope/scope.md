@@ -17,7 +17,7 @@ _These are recommendations to keep the build orderly, not requirements. Skip any
 | 4 | Design system & UI foundation | Foundation | done |
 | 5 | Core booking thread | Slice 1 | in-progress |
 | 6 | Service terms & legal content | Slice 2 | in-progress |
-| 9 | Booking step 1: Session | Slice 2 | planned |
+| 9 | Booking step 1: Session | Slice 2 | in-progress |
 | 10 | Booking step 2: Date & time | Slice 2 | planned |
 | 11 | Booking step 3: Details | Slice 2 | planned |
 | 12 | Booking step 4: Payment | Slice 2 | planned |
@@ -129,10 +129,20 @@ Draft the positioning copy, the Service terms page, and the privacy notice, refu
 - [ ] Document it: `/document service terms & legal content`
 Spec [0005](../specs/0005-service-terms-legal-content/index.md) · code in `src/legal/`, `src/app/terms/`, `src/app/privacy/`, `src/app/refunds/`, `src/app/crisis/`, `src/booking/`
 
-### 9. Booking step 1: Session · needs a decision
+### 9. Booking step 1: Session · in-progress
 Let a visitor pick a session length and see the scope reassurances before committing to a time.
 **Done when:** the 30/60 min selection, the "before you book" scope card, and the reassurances (Meet, never recorded, 18+, refund policy) all render and the choice carries into step 2.
-- [ ] Design it (spec): `/architect booking step 1 session`
+- [x] Design it (spec): `/architect booking step 1 session`
+- [x] Build it: `/develop booking step 1 session`
+  - [x] Data and price: tagline column, seed function, the one price function (AC-6, 7)
+  - [x] The thin thread: step 1 copy, the `/book` step switch, the chosen session through `startBooking` (AC-3, 5, 6, 8)
+  - [x] The screen: shell, wordmark, native radio cards, "Before you book" card, consent version bump (AC-1, 8, 9)
+  - [x] Edge cases and proof: no choice and bad session handling, tests, Figma compare (AC-2, 4, 9, 10, 11, 12)
+- [ ] Verify it: `/check verify booking step 1 session`
+- [ ] Test it: `/test booking step 1 session`
+- [ ] Review it (fresh model): `/check review booking step 1 session`
+- [ ] Document it: `/document booking step 1 session`
+Spec [0006](../specs/0006-booking-step-1-session/index.md) · code in `src/booking/`, `src/app/book/`, `src/components/`, `src/legal/content/`, `prisma/`
 
 ### 10. Booking step 2: Date & time · needs a decision
 Show only real, open slots computed from her availability settings, buffer, minimum notice, and booking window, never her busy blocks, in the client's time zone.
