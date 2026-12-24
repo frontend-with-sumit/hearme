@@ -138,9 +138,9 @@ Let a visitor pick a session length and see the scope reassurances before commit
   - [x] The thin thread: step 1 copy, the `/book` step switch, the chosen session through `startBooking` (AC-3, 5, 6, 8)
   - [x] The screen: shell, wordmark, native radio cards, "Before you book" card, consent version bump (AC-1, 8, 9)
   - [x] Edge cases and proof: no choice and bad session handling, tests, Figma compare (AC-2, 4, 9, 10, 11, 12)
-- [ ] Verify it: `/check verify booking step 1 session`
+- [x] Verify it: `/check verify booking step 1 session`
 - [ ] Test it: `/test booking step 1 session`
-- [ ] Review it (fresh model): `/check review booking step 1 session`
+- [x] Review it (fresh model): `/check review booking step 1 session`
 - [ ] Document it: `/document booking step 1 session`
 Spec [0006](../specs/0006-booking-step-1-session/index.md) · code in `src/booking/`, `src/app/book/`, `src/components/`, `src/legal/content/`, `prisma/`
 
