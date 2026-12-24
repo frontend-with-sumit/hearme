@@ -258,16 +258,17 @@ test("step 2 shows the session error with a link back to step 1 when the session
   await page.getByRole("button", { name: "Choose a time" }).click();
   await expect(page).toHaveURL(/step=time/);
 
-  // A tampered or stale session id: the server must refuse it.
+  await page.locator('[data-slot="radio-card"][data-ends-at]').first().click();
+  await page.getByLabel("Preferred name").fill("Test Person");
+  await page.getByLabel("Email").fill("test.person@example.com");
+  await page.getByRole("checkbox").check();
+  // A tampered or stale session id: the server must refuse it. Set last,
+  // because a re-render of the form (the consent box) would reset the field.
   await page
     .locator('input[name="sessionTypeId"]')
     .evaluate((input: HTMLInputElement) => {
       input.value = "11111111-1111-4111-8111-111111111111";
     });
-  await page.locator('[data-slot="radio-card"][data-ends-at]').first().click();
-  await page.getByLabel("Preferred name").fill("Test Person");
-  await page.getByLabel("Email").fill("test.person@example.com");
-  await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Continue to payment" }).click();
 
   const alert = page
