@@ -17,7 +17,7 @@ _These are recommendations to keep the build orderly, not requirements. Skip any
 | 4 | Design system & UI foundation | Foundation | done |
 | 5 | Core booking thread | Slice 1 | in-progress |
 | 6 | Service terms & legal content | Slice 2 | in-progress |
-| 9 | Booking step 1: Session | Slice 2 | in-progress |
+| 9 | Booking step 1: Session | Slice 2 | done |
 | 10 | Booking step 2: Date & time | Slice 2 | planned |
 | 11 | Booking step 3: Details | Slice 2 | planned |
 | 12 | Booking step 4: Payment | Slice 2 | planned |
@@ -129,7 +129,7 @@ Draft the positioning copy, the Service terms page, and the privacy notice, refu
 - [ ] Document it: `/document service terms & legal content`
 Spec [0005](../specs/0005-service-terms-legal-content/index.md) · code in `src/legal/`, `src/app/terms/`, `src/app/privacy/`, `src/app/refunds/`, `src/app/crisis/`, `src/booking/`
 
-### 9. Booking step 1: Session · in-progress
+### 9. Booking step 1: Session · done
 Let a visitor pick a session length and see the scope reassurances before committing to a time.
 **Done when:** the 30/60 min selection, the "before you book" scope card, and the reassurances (Meet, never recorded, 18+, refund policy) all render and the choice carries into step 2.
 - [x] Design it (spec): `/architect booking step 1 session`

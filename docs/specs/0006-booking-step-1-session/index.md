@@ -1,7 +1,7 @@
 # 0006. Booking step 1: choose a session
 
 **Date**: 2026-12-22
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 
