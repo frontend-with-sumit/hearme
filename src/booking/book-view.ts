@@ -47,14 +47,15 @@ export function resolveBookView(
       : { kind: "choose", selectedId: match.id, error: undefined };
   }
 
-  // Only one bookable session: it is preselected (spec 0006, AC-2).
-  const only = sessions.length === 1 ? sessions[0]?.id : undefined;
+  // A message is only ever shown with nothing selected, so the alert never
+  // contradicts the screen (spec 0006, AC-4).
   if (present) {
-    return { kind: "choose", selectedId: only, error: "unavailable" };
+    return { kind: "choose", selectedId: undefined, error: "unavailable" };
   }
-  return {
-    kind: "choose",
-    selectedId: only,
-    error: wantsTime ? "choose" : undefined,
-  };
+  if (wantsTime) {
+    return { kind: "choose", selectedId: undefined, error: "choose" };
+  }
+  // Plain open with only one bookable session: it is preselected (AC-2).
+  const only = sessions.length === 1 ? sessions[0]?.id : undefined;
+  return { kind: "choose", selectedId: only, error: undefined };
 }

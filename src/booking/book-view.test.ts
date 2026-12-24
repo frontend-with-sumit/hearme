@@ -79,6 +79,19 @@ describe("resolveBookView", () => {
     expect(resolveBookView({}, [two[0]!])).toMatchObject({ selectedId: A });
   });
 
+  it("selects nothing when a single session comes with an error (AC-4)", () => {
+    expect(resolveBookView({ session: "not-a-uuid" }, [two[0]!])).toEqual({
+      kind: "choose",
+      selectedId: undefined,
+      error: "unavailable",
+    });
+    expect(resolveBookView({ step: "time" }, [two[0]!])).toEqual({
+      kind: "choose",
+      selectedId: undefined,
+      error: "choose",
+    });
+  });
+
   it("is closed when nothing is bookable (AC-10)", () => {
     expect(resolveBookView({ step: "time", session: A }, [])).toEqual({
       kind: "closed",
