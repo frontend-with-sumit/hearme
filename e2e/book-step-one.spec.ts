@@ -249,3 +249,34 @@ test("step 1 sets no cookie and talks only to its own origin", async ({
   expect(await context.cookies(), "no cookie on step 1").toEqual([]);
   expect(page.url()).not.toContain("session=");
 });
+
+test("step 2 shows the session error with a link back to step 1 when the session is rejected (AC-5)", async ({
+  page,
+}) => {
+  await page.goto("/book");
+  await cardFor(page, "A conversation").check({ force: true });
+  await page.getByRole("button", { name: "Choose a time" }).click();
+  await expect(page).toHaveURL(/step=time/);
+
+  // A tampered or stale session id: the server must refuse it.
+  await page
+    .locator('input[name="sessionTypeId"]')
+    .evaluate((input: HTMLInputElement) => {
+      input.value = "11111111-1111-4111-8111-111111111111";
+    });
+  await page.locator('[data-slot="radio-card"][data-ends-at]').first().click();
+  await page.getByLabel("Preferred name").fill("Test Person");
+  await page.getByLabel("Email").fill("test.person@example.com");
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Continue to payment" }).click();
+
+  const alert = page
+    .getByRole("alert")
+    .filter({ hasText: UNAVAILABLE_MESSAGE });
+  await expect(alert).toBeVisible();
+  const link = alert.getByRole("link");
+  await expect(link).toHaveAttribute("href", "/book");
+  await link.click();
+  await expect(page).toHaveURL(/\/book$/);
+  await expect(page.getByText("1/4", { exact: true })).toBeVisible();
+});
