@@ -15,9 +15,9 @@ _These are recommendations to keep the build orderly, not requirements. Skip any
 | 2 | Coding standards & tooling | Foundation | done |
 | 3 | Data model | Foundation | done |
 | 4 | Design system & UI foundation | Foundation | done |
-| 5 | Core booking thread | Slice 1 | planned |
-| 6 | Service terms & legal content | Slice 2 | planned |
-| 9 | Booking step 1: Session | Slice 2 | planned |
+| 5 | Core booking thread | Slice 1 | in-progress |
+| 6 | Service terms & legal content | Slice 2 | in-progress |
+| 9 | Booking step 1: Session | Slice 2 | done |
 | 10 | Booking step 2: Date & time | Slice 2 | planned |
 | 11 | Booking step 3: Details | Slice 2 | planned |
 | 12 | Booking step 4: Payment | Slice 2 | planned |
@@ -95,24 +95,54 @@ Spec [0003](../specs/0003-design-system-ui-foundation/index.md) · code in `src/
 
 One real booking through every layer (database, server, Razorpay, Google, email, UI). This is the walking skeleton; nothing later starts until it runs on a deployed preview.
 
-### 5. Core booking thread · needs a decision
+### 5. Core booking thread · in-progress
 The thinnest real booking, end to end, which doubles as the walking skeleton: pick one seeded slot, enter a name and email, pay in Razorpay test mode, get confirmed on the verified webhook, with a calendar event, a Meet link and a plain confirmation email. Narrow, but nothing faked.
 **Done when:** on a deployed preview, a test payment turns a held slot into a CONFIRMED booking exactly once (webhook verified and deduplicated), a second attempt at the same slot is rejected by the database, and a calendar event with a Meet link plus a confirmation email arrive.
-- [ ] Design it (spec): `/architect core booking thread`
+- [x] Design it (spec): `/architect core booking thread`
+- [ ] Build it: `/develop core booking thread`
+  - [x] A held slot with a real Razorpay order: deps and env, stale hold expiry and single insert hold, logger, slot generator, PaymentProvider, `/book` and `startBooking` (AC-1, 2, 3, 4, 16)
+  - [x] Pay, verify, confirm: checkout launcher, status page, signed webhook with dedup, retry gate and late payment refund, Vitest suite (AC-3, 5, 6, 7, 8, 9, 13)
+  - [x] Calendar and email follow up: Google CLI and adapter, Resend adapter, Inngest function with capped retries (AC-10, 11, 12, 14)
+  - [ ] Deployed preview and proof: stable alias, Neon branch, bypass, provider setup, real checkout Playwright run, privacy and migration checks (AC-15, 17)
+- [ ] Verify it: `/check verify core booking thread`
+- [x] Test it: `/test core booking thread`
+- [x] Review it (fresh model): `/check review core booking thread`
+- [ ] Document it: `/document core booking thread`
+Spec [0004](../specs/0004-core-booking-thread/index.md) · code in `src/booking/`, `src/payments/`, `src/shared/`, `src/app/book/`, `src/app/booking/`, `src/app/api/webhooks/`
 
 ## Slice 2: Complete booking flow
 
 Thicken each booking step to the full design: the consent wording it depends on, real slot rules, the encrypted details form, the real hold countdown, and the confirmed screen.
 
-### 6. Service terms & legal content · needs a decision
+### 6. Service terms & legal content · in-progress
 Draft the positioning copy, the Service terms page, and the privacy notice, refund policy and crisis protocol content that every other screen in this journey quotes or links to, marked for legal review.
 **Done when:** the is/isn't framing, the words to use/avoid, the 18+ line, and the data minimised promise are drafted once and reused, the Service terms page renders them, and `consentVersion` is wired to the data model.
-- [ ] Design it (spec): `/architect service terms & legal content`
+- [x] Design it (spec): `/architect service terms & legal content`
+- [x] Build it: `/develop service terms & legal content`
+  - [x] The consent path end to end: content module skeleton, version guard, checkbox, server check, stored version (AC-1, 5, 6, 7, 8)
+  - [x] Public pages: renderer, four routes, metadata, sitemap, robots, footer (AC-2, 3, 4, 16)
+  - [x] Single sourced numbers and the crisis notice: policy function, refund and privacy numbers, notice on pages and the confirmation email (AC-9, 12, 13)
+  - [x] Guards and checks: word rule test, launch guard at build and boot, Playwright, migration diff, accessibility pass (AC-10, 11, 14, 15)
+- [ ] Verify it: `/check verify service terms & legal content`
+- [ ] Test it: `/test service terms & legal content`
+- [ ] Review it (fresh model): `/check review service terms & legal content`
+- [ ] Document it: `/document service terms & legal content`
+Spec [0005](../specs/0005-service-terms-legal-content/index.md) · code in `src/legal/`, `src/app/terms/`, `src/app/privacy/`, `src/app/refunds/`, `src/app/crisis/`, `src/booking/`
 
-### 9. Booking step 1: Session · needs a decision
+### 9. Booking step 1: Session · done
 Let a visitor pick a session length and see the scope reassurances before committing to a time.
 **Done when:** the 30/60 min selection, the "before you book" scope card, and the reassurances (Meet, never recorded, 18+, refund policy) all render and the choice carries into step 2.
-- [ ] Design it (spec): `/architect booking step 1 session`
+- [x] Design it (spec): `/architect booking step 1 session`
+- [x] Build it: `/develop booking step 1 session`
+  - [x] Data and price: tagline column, seed function, the one price function (AC-6, 7)
+  - [x] The thin thread: step 1 copy, the `/book` step switch, the chosen session through `startBooking` (AC-3, 5, 6, 8)
+  - [x] The screen: shell, wordmark, native radio cards, "Before you book" card, consent version bump (AC-1, 8, 9)
+  - [x] Edge cases and proof: no choice and bad session handling, tests, Figma compare (AC-2, 4, 9, 10, 11, 12)
+- [x] Verify it: `/check verify booking step 1 session`
+- [x] Test it: `/test booking step 1 session`
+- [x] Review it (fresh model): `/check review booking step 1 session`
+- [x] Document it: `/document booking step 1 session`
+Spec [0006](../specs/0006-booking-step-1-session/index.md) · code in `src/booking/`, `src/app/book/`, `src/components/`, `src/legal/content/`, `prisma/`
 
 ### 10. Booking step 2: Date & time · needs a decision
 Show only real, open slots computed from her availability settings, buffer, minimum notice, and booking window, never her busy blocks, in the client's time zone.

@@ -9,12 +9,29 @@ const KEY_A = Buffer.alloc(32, 1).toString("base64");
 const KEY_B = Buffer.alloc(32, 2).toString("base64");
 const KEY_C = Buffer.alloc(32, 3).toString("base64");
 
+// The provider variables the core booking thread added (spec 0004, AC-16).
+const SPEC_0004_ENV = {
+  RAZORPAY_KEY_ID: "rzp_test_key",
+  RAZORPAY_KEY_SECRET: "rzp_secret",
+  RAZORPAY_WEBHOOK_SECRET: "whsec",
+  GOOGLE_CLIENT_ID: "google-id",
+  GOOGLE_CLIENT_SECRET: "google-secret",
+  INNGEST_EVENT_KEY: "inngest-event",
+  INNGEST_SIGNING_KEY: "inngest-signing",
+  RESEND_API_KEY: "re_key",
+  RESEND_FROM_EMAIL: "onboarding@resend.dev",
+  APP_BASE_URL: "https://hearme.example.com/",
+};
+
 const ORIGINAL_ENV = { ...process.env };
 const TRACKED_KEYS = [
   "DATABASE_URL",
   "DIRECT_URL",
   "CURRENT_KEK_VERSION",
   "CURRENT_HMAC_KEY_VERSION",
+  ...Object.keys(SPEC_0004_ENV),
+  "VERCEL_AUTOMATION_BYPASS_SECRET",
+  "E2E_EMAIL_RECIPIENT",
 ];
 
 function clearTrackedEnv() {
@@ -35,6 +52,7 @@ function setValidEnv() {
   process.env.CURRENT_HMAC_KEY_VERSION = "v1";
   process.env.KEK_V1 = KEY_A;
   process.env.HMAC_KEY_V1 = KEY_B;
+  Object.assign(process.env, SPEC_0004_ENV);
 }
 
 async function importFreshEnv() {
@@ -144,5 +162,37 @@ describe("getEnv", () => {
     const second = getEnv();
 
     expect(second).toBe(first);
+  });
+
+  it.each(Object.keys(SPEC_0004_ENV))(
+    "stops the boot when %s is missing",
+    async (name) => {
+      setValidEnv();
+      delete process.env[name];
+      const { getEnv } = await importFreshEnv();
+
+      expect(() => getEnv()).toThrow(new RegExp(name));
+    },
+  );
+
+  it("rejects an APP_BASE_URL that is not an absolute URL", async () => {
+    setValidEnv();
+    process.env.APP_BASE_URL = "not a url";
+    const { getEnv } = await importFreshEnv();
+
+    expect(() => getEnv()).toThrow(/APP_BASE_URL/);
+  });
+
+  it("strips a trailing slash from APP_BASE_URL and exposes the new variables", async () => {
+    setValidEnv();
+    const { getEnv } = await importFreshEnv();
+
+    const env = getEnv();
+
+    expect(env.appBaseUrl).toBe("https://hearme.example.com");
+    expect(env.razorpayKeyId).toBe("rzp_test_key");
+    expect(env.razorpayWebhookSecret).toBe("whsec");
+    expect(env.vercelAutomationBypassSecret).toBeUndefined();
+    expect(env.e2eEmailRecipient).toBeUndefined();
   });
 });

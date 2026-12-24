@@ -71,6 +71,9 @@ export default defineConfig({
           name: "unit",
           include: ["src/**/*.test.ts"],
           environment: "node",
+          // The integration tests share one Postgres and some count rows, so
+          // files run one at a time (spec 0004).
+          fileParallelism: false,
         },
       },
       ...storyProjects(),

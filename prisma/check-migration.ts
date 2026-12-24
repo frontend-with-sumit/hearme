@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { config } from "dotenv";
 
-config({ path: join(__dirname, "../.env.local") });
+config({ path: join(__dirname, "../.env.development.local") });
 config({ path: join(__dirname, "../.env") });
 
 // Plain `pg`, not @neondatabase/serverless: this script also runs in CI
