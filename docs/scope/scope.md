@@ -141,7 +141,7 @@ Let a visitor pick a session length and see the scope reassurances before commit
 - [x] Verify it: `/check verify booking step 1 session`
 - [x] Test it: `/test booking step 1 session`
 - [x] Review it (fresh model): `/check review booking step 1 session`
-- [ ] Document it: `/document booking step 1 session`
+- [x] Document it: `/document booking step 1 session`
 Spec [0006](../specs/0006-booking-step-1-session/index.md) · code in `src/booking/`, `src/app/book/`, `src/components/`, `src/legal/content/`, `prisma/`
 
 ### 10. Booking step 2: Date & time · needs a decision
