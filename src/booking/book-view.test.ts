@@ -38,6 +38,23 @@ describe("resolveBookView", () => {
     });
   });
 
+  it("goes to the placeholder step 3 only for step=details with a valid session (spec 0007, AC-7)", () => {
+    expect(resolveBookView({ step: "details", session: B }, two)).toEqual({
+      kind: "details",
+      session: two[1],
+    });
+  });
+
+  it("treats step=details like step=time when the session is missing or bad (spec 0006, AC-4)", () => {
+    expect(resolveBookView({ step: "details" }, two)).toMatchObject({
+      kind: "choose",
+      error: "choose",
+    });
+    expect(
+      resolveBookView({ step: "details", session: "not-a-uuid" }, two),
+    ).toMatchObject({ kind: "choose", error: "unavailable" });
+  });
+
   it("asks to choose for step=time with no or an empty session (AC-2, AC-4)", () => {
     for (const params of [{ step: "time" }, { step: "time", session: "" }]) {
       expect(resolveBookView(params, two)).toMatchObject({

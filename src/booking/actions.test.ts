@@ -116,6 +116,18 @@ describe("startBookingAction", () => {
     });
   });
 
+  it("tells the visitor booking is not open when the hours are unusable, with no field errors (spec 0007, AC-8)", async () => {
+    startBooking.mockResolvedValue({
+      ok: false,
+      error: { kind: "NOT_OPEN" },
+    });
+
+    expect(await startBookingAction(undefined, formWith({}))).toEqual({
+      message: "Booking is not open right now. Please check back soon.",
+    });
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
   it("asks the visitor to try again when payment cannot be started, without leaking provider details", async () => {
     startBooking.mockResolvedValue({
       ok: false,

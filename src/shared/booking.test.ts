@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../generated/prisma/client";
-import { createBookingHold, rescheduleBooking } from "./booking";
+import {
+  blockedRangeFor,
+  createBookingHold,
+  rescheduleBooking,
+} from "./booking";
 import type { CreateBookingHoldInput, RescheduleBookingInput } from "./booking";
 
 /// Unit tests for the booking creation/reschedule transaction (spec 0002,
@@ -356,5 +360,30 @@ describe("rescheduleBooking", () => {
       ok: false,
       error: { kind: "NOT_RESCHEDULABLE" },
     });
+  });
+});
+
+/// The padding rule is exported so the availability function and the hold use
+/// the same one (spec 0007, AC-2).
+describe("blockedRangeFor", () => {
+  const start = new Date("2027-01-01T10:00:00.000Z");
+  const end = new Date("2027-01-01T11:00:00.000Z");
+
+  it("pads each side by half the buffer", () => {
+    const { blockedStart, blockedEnd } = blockedRangeFor(start, end, 15);
+    expect(blockedStart.toISOString()).toBe("2027-01-01T09:52:30.000Z");
+    expect(blockedEnd.toISOString()).toBe("2027-01-01T11:07:30.000Z");
+  });
+
+  it("does not pad with a zero buffer", () => {
+    const { blockedStart, blockedEnd } = blockedRangeFor(start, end, 0);
+    expect(blockedStart).toEqual(start);
+    expect(blockedEnd).toEqual(end);
+  });
+
+  it("leaves the inputs unchanged", () => {
+    blockedRangeFor(start, end, 30);
+    expect(start.toISOString()).toBe("2027-01-01T10:00:00.000Z");
+    expect(end.toISOString()).toBe("2027-01-01T11:00:00.000Z");
   });
 });

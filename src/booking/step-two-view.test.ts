@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AvailabilitySettings } from "./availability-settings";
-import { resolveStepView, type StepTwoInput } from "./step-two-view";
+import { bookHref, resolveStepView, type StepTwoInput } from "./step-two-view";
 
 const DAY = [{ start: "10:00", end: "13:00" }];
 const settings: AvailabilitySettings = {
@@ -142,5 +142,30 @@ describe("resolveStepView", () => {
       kind: "noTimes",
       days: 60,
     });
+  });
+});
+
+describe("bookHref", () => {
+  it("builds the address and leaves undefined values out, so zone detection can still run", () => {
+    expect(
+      bookHref({
+        step: "time",
+        session: "abc",
+        tz: undefined,
+        month: "2026-12",
+      }),
+    ).toBe("/book?step=time&session=abc&month=2026-12");
+  });
+
+  it("encodes values such as a zone name and a UTC instant", () => {
+    expect(
+      bookHref({
+        step: "details",
+        tz: "America/New_York",
+        slot: "2026-12-29T05:00:00.000Z",
+      }),
+    ).toBe(
+      "/book?step=details&tz=America%2FNew_York&slot=2026-12-29T05%3A00%3A00.000Z",
+    );
   });
 });

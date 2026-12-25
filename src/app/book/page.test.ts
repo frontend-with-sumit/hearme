@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { snippets } from "@/legal/content/snippets";
 
@@ -9,20 +9,32 @@ import { snippets } from "@/legal/content/snippets";
 /// page is an async server component, so the test calls it and renders what it
 /// returns. Only the two true boundaries are stubbed: the database and the log.
 
-const { findMany, logError } = vi.hoisted(() => ({
+const { findMany, logError, findSettings, queryRaw } = vi.hoisted(() => ({
   findMany: vi.fn(),
   logError: vi.fn(),
+  findSettings: vi.fn(),
+  queryRaw: vi.fn(),
 }));
 
+// The zone suggestion script reads the router; it never runs in a server render.
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn() }),
+}));
 vi.mock("next/server", () => ({ connection: () => Promise.resolve() }));
 vi.mock("@/shared/db", () => ({
-  getDb: () => ({ sessionType: { findMany } }),
+  getDb: () => ({
+    sessionType: { findMany },
+    availabilitySettings: { findFirst: findSettings },
+    $queryRaw: queryRaw,
+  }),
 }));
+// The step 3 form posts to a server action that needs the payment provider.
+vi.mock("@/booking/actions", () => ({ startBookingAction: vi.fn() }));
 vi.mock("@/shared/logger", () => ({
   log: { error: logError, info: vi.fn(), warn: vi.fn() },
 }));
 
-import BookPage from "./page";
+import BookPage, { generateMetadata } from "./page";
 
 type Component = (props: Record<string, unknown>) => Promise<ReactElement>;
 
@@ -83,6 +95,184 @@ describe("/book with no bookable session (AC-10)", () => {
 
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { isBookable: true } }),
+    );
+  });
+});
+
+/// Steps 2 and 3 (spec 0007, AC-3, AC-5, AC-7, AC-9, AC-10): the page reads the
+/// sessions, the settings and the bookings, then renders what the pure view
+/// resolver says. The clock is fixed to Monday 21 December 2026, 08:00 IST.
+
+const SIXTY = "3d4c2d65-9f03-4f39-a31d-91c8c082db69";
+const DAY = [{ start: "10:00", end: "13:00" }];
+const settingsRow = (over: Record<string, unknown> = {}) => ({
+  weeklyHours: { mon: DAY, tue: DAY, wed: DAY, thu: DAY, fri: DAY, sat: DAY },
+  blockedDates: [],
+  bufferMinutes: 15,
+  minNoticeMinutes: 0,
+  bookingWindowDays: 30,
+  maxPerDay: 4,
+  holdLengthMinutes: 10,
+  ...over,
+});
+
+describe("/book steps 2 and 3", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-21T02:30:00Z"));
+    findMany.mockReset();
+    logError.mockReset();
+    findSettings.mockReset();
+    queryRaw.mockReset();
+    findMany.mockResolvedValue([
+      {
+        id: SIXTY,
+        name: "A longer conversation",
+        tagline: "",
+        durationMinutes: 60,
+        priceInPaise: 160000,
+        gstRatePercent: 0,
+      },
+    ]);
+    findSettings.mockResolvedValue(settingsRow());
+    queryRaw.mockResolvedValue([]);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const params = (extra: Record<string, string> = {}) => ({
+    step: "time",
+    session: SIXTY,
+    ...extra,
+  });
+
+  it("renders the calendar and the first open day's times", async () => {
+    const html = await renderBook(params());
+
+    expect(html).toContain(snippets.stepTwoHeading);
+    expect(html).toContain("December 2026");
+    expect(html).toContain("Monday, 21 December");
+    expect(html).toContain("10:00 AM");
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("makes at most three database reads for one render (AC-10)", async () => {
+    await renderBook(params());
+
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(findSettings).toHaveBeenCalledTimes(1);
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the calm not open message and logs field names only when the hours are unusable (AC-9)", async () => {
+    findSettings.mockResolvedValue(
+      settingsRow({ weeklyHours: [], blockedDates: ["secret-value"] }),
+    );
+
+    const html = await renderBook(params());
+
+    expect(html).toContain(snippets.bookingClosed);
+    expect(html).toContain(snippets.crisisNoticeTitle);
+    expect(html).not.toContain('type="radio"');
+    expect(logError).toHaveBeenCalledTimes(1);
+    const logged = JSON.stringify(logError.mock.calls);
+    expect(logged).toContain("weeklyHours");
+    expect(logged).not.toContain("secret-value");
+    // Bad settings stop before the bookings are read.
+    expect(queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("shows the not open message when the settings row is missing", async () => {
+    findSettings.mockResolvedValue(null);
+
+    expect(await renderBook(params())).toContain(snippets.bookingClosed);
+    expect(logError).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the no times message with the window length, and logs no error (AC-3)", async () => {
+    findSettings.mockResolvedValue(settingsRow({ maxPerDay: 0 }));
+
+    const html = await renderBook(params());
+
+    expect(html).toContain(
+      "No times are open in the next 30 days. Please check back soon.",
+    );
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("uses a booking from the database to take a time away", async () => {
+    // 10:00 to 11:00 IST on Monday 21 December is taken.
+    queryRaw.mockResolvedValue([
+      {
+        startsAt: new Date("2026-12-21T04:30:00Z"),
+        blockedStart: new Date("2026-12-21T04:22:30Z"),
+        blockedEnd: new Date("2026-12-21T05:37:30Z"),
+        status: "CONFIRMED",
+        holdExpiresAt: null,
+      },
+    ]);
+
+    const html = await renderBook(params());
+
+    expect(html).not.toContain(">10:00 AM<");
+    expect(html).toContain(">12:00 PM<");
+  });
+
+  it("goes to the placeholder step 3 for a valid open time, with the time and zone fixed (AC-7)", async () => {
+    const slot = "2026-12-22T04:30:00.000Z"; // Tuesday 10:00 IST
+
+    const html = await renderBook(
+      params({ step: "details", slot, tz: "Asia/Kolkata" }),
+    );
+
+    expect(html).toContain(snippets.detailsStepHeading);
+    expect(html).toContain("3/4");
+    expect(html).toContain(`name="slotStart" value="${slot}"`);
+    expect(html).toContain('name="timeZone" value="Asia/Kolkata"');
+    expect(html).toContain("Tuesday, 22 December");
+    expect(html).not.toContain('name="slot"');
+    expect(html).toContain(
+      `href="/book?step=time&amp;session=${SIXTY}&amp;tz=Asia%2FKolkata&amp;slot=2026-12-22T04%3A30%3A00.000Z"`,
+    );
+  });
+
+  it("falls back to step 2 with the right alert when step 3 has no usable time (AC-5, AC-7)", async () => {
+    const none = await renderBook(params({ step: "details" }));
+    expect(none).toContain(snippets.chooseTimeAlert);
+    expect(none).not.toContain('name="slotStart"');
+
+    const stale = await renderBook(
+      params({ step: "details", slot: "2026-12-22T04:45:00.000Z" }),
+    );
+    expect(stale).toContain(snippets.slotGoneAlert);
+    expect(stale).not.toContain('name="slotStart"');
+  });
+
+  it("carries a bad session on step 2 back to step 1 with its message (spec 0006, AC-4)", async () => {
+    const html = await renderBook({ step: "time", session: "not-a-uuid" });
+
+    expect(html).toContain("1/4");
+    expect(html).toContain(snippets.sessionUnavailableError);
+    expect(findSettings).not.toHaveBeenCalled();
+  });
+
+  it("puts the first message in the page title (AC-6)", async () => {
+    const title = async (extra: Record<string, string>) =>
+      String(
+        (
+          await generateMetadata({
+            searchParams: Promise.resolve(params(extra)),
+          } as never)
+        ).title,
+      );
+
+    expect(await title({})).toBe(`${snippets.stepTwoTitle} · HearMe`);
+    expect(await title({ step: "details" })).toBe(
+      `${snippets.chooseTimeAlert} · ${snippets.stepTwoTitle} · HearMe`,
+    );
+    expect(await title({ slot: "2026-12-22T04:45:00.000Z" })).toBe(
+      `${snippets.slotGoneAlert} · ${snippets.stepTwoTitle} · HearMe`,
     );
   });
 });
