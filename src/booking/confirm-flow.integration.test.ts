@@ -8,7 +8,7 @@ import type { EmailProvider } from "../shared/email/email-provider";
 import type { PaymentProvider } from "../shared/payments/payment-provider";
 import { calendarStep, emailStep } from "./confirm-flow";
 import type { ConfirmDeps } from "./confirm-flow";
-import { generateSlots } from "./slots";
+import { ensureOpenHours, openStart } from "./availability-test-support";
 import { ensureSessionTypes } from "./session-types";
 import { startBooking } from "./start-booking";
 
@@ -47,20 +47,7 @@ describe.skipIf(!url)("booking/confirmed steps on real Postgres", () => {
     sessionTypeId30 = (
       await db.sessionType.findFirstOrThrow({ where: { durationMinutes: 30 } })
     ).id;
-    if ((await db.availabilitySettings.count()) === 0) {
-      await db.availabilitySettings.create({
-        data: {
-          weeklyHours: {},
-          blockedDates: [],
-          bufferMinutes: 15,
-          minNoticeMinutes: 60,
-          bookingWindowDays: 30,
-          maxPerDay: 4,
-          holdLengthMinutes: 10,
-          busyCalendarIds: [],
-        },
-      });
-    }
+    await ensureOpenHours(db);
     await ensureCancellationPolicy(db, new Date());
   });
 
@@ -86,7 +73,7 @@ describe.skipIf(!url)("booking/confirmed steps on real Postgres", () => {
     const started = await startBooking(
       {
         sessionTypeId: sessionTypeId30,
-        slotStart: generateSlots(now, 30)[0].startsAt.toISOString(),
+        slotStart: (await openStart(db, now, 30, 0)).toISOString(),
         preferredName: "Asha Verma",
         email: "asha@example.com",
         timeZone: "Asia/Kolkata",

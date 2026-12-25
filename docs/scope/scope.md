@@ -18,7 +18,7 @@ _These are recommendations to keep the build orderly, not requirements. Skip any
 | 5 | Core booking thread | Slice 1 | in-progress |
 | 6 | Service terms & legal content | Slice 2 | in-progress |
 | 9 | Booking step 1: Session | Slice 2 | done |
-| 10 | Booking step 2: Date & time | Slice 2 | planned |
+| 10 | Booking step 2: Date & time | Slice 2 | in-progress |
 | 11 | Booking step 3: Details | Slice 2 | planned |
 | 12 | Booking step 4: Payment | Slice 2 | planned |
 | 14 | Booking confirmed screen | Slice 2 | planned |
@@ -144,10 +144,20 @@ Let a visitor pick a session length and see the scope reassurances before commit
 - [x] Document it: `/document booking step 1 session`
 Spec [0006](../specs/0006-booking-step-1-session/index.md) · code in `src/booking/`, `src/app/book/`, `src/components/`, `src/legal/content/`, `prisma/`
 
-### 10. Booking step 2: Date & time · needs a decision
+### 10. Booking step 2: Date & time · in-progress
 Show only real, open slots computed from her availability settings, buffer, minimum notice, and booking window, never her busy blocks, in the client's time zone.
 **Done when:** the calendar marks available vs unavailable dates correctly, slot generation respects buffer/min notice/booking window/max per day, a hold is taken on selection, and the time zone line is correct and changeable.
-- [ ] Design it (spec): `/architect booking step 2 date & time`
+- [x] Design it (spec): `/architect booking step 2 date & time`
+- [x] Build it: `/develop booking step 2 date & time`
+  - [x] Hours data and the rules function: hours shape, migration and seed, the pure open times function with its test matrix (AC-2, 9, 13)
+  - [x] The thin thread: real availability in `startBooking` and the `/book` step switch with the placeholder step 3 (AC-2, 5, 7, 8, 9)
+  - [x] The screen: calendar, times, time zone line, small scripts and edge cases (AC-1, 3, 4, 6, 11, 12)
+  - [x] Proof: axe, Playwright with and without scripts, privacy check, consent bump, Figma compare, migration diff (AC-1, 9, 10, 11, 12, 13)
+- [ ] Verify it: `/check verify booking step 2 date & time`
+- [ ] Test it: `/test booking step 2 date & time`
+- [ ] Review it (fresh model): `/check review booking step 2 date & time`
+- [ ] Document it: `/document booking step 2 date & time`
+Spec [0007](../specs/0007-booking-step-2-date-time/index.md) · code in `src/booking/`, `src/app/book/`, `src/legal/content/`, `prisma/`, `e2e/`
 
 ### 11. Booking step 3: Details · needs a decision
 Collect preferred name, email, optional phone and note, with the two required consent checkboxes, encrypting what is collected.

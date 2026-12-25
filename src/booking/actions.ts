@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { snippets } from "../legal/content/snippets";
 import { getDb } from "../shared/db";
 import { getPaymentProvider } from "../shared/payments/razorpay";
 import { startBooking } from "./start-booking";
@@ -37,7 +38,9 @@ export async function startBookingAction(
     case "INVALID_INPUT":
       return { fieldErrors: result.error.fieldErrors };
     case "SLOT_TAKEN":
-      return { message: "That time was just taken. Please choose another." };
+      return { message: snippets.slotTakenError };
+    case "NOT_OPEN":
+      return { message: snippets.bookingClosed };
     case "PAYMENT_UNAVAILABLE":
       return {
         message:

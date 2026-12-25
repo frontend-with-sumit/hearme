@@ -146,7 +146,7 @@ async function currentBufferMinutes(tx: AvailabilityReader): Promise<number> {
 /// blockedRange is the session padded by half the buffer on each side, so two
 /// bookings overlap only when they are closer than bufferMinutes in total
 /// (spec 0002: "no two bookings within bufferMinutes of each other").
-function blockedRangeFor(
+export function blockedRangeFor(
   startsAt: Date,
   endsAt: Date,
   bufferMinutes: number,

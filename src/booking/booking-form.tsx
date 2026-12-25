@@ -7,30 +7,27 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { useMounted } from "@/hooks/use-mounted";
 import { snippets } from "@/legal/content/snippets";
-import { RadioCard, RadioCardGroup } from "@/components/ui/radio-card-group";
 
 import { startBookingAction } from "./actions";
-
-/// `endsAt` is the slot's end as an ISO time. It is shown nowhere; it goes on the
-/// card as `data-ends-at` so the e2e run can check the length follows the chosen
-/// session (spec 0006, AC-12).
-export type SlotOption = { value: string; label: string; endsAt: string };
 
 const linkClass =
   "touch-target text-primary hover:text-primary-hover inline-flex min-h-11 items-center underline underline-offset-4";
 
-/// The single /book form (spec 0004, AC-1): pick a slot, give a name and email,
-/// and accept the terms (spec 0005, AC-5). The time zone is read from the
-/// browser; the server validates it. `consentVersion` comes from the server page
-/// so the browser never imports the legal documents.
+/// The placeholder step 3 form (spec 0004, AC-1; spec 0007, AC-7): give a name
+/// and email and accept the terms (spec 0005, AC-5). The time was chosen on step
+/// 2 and arrives fixed as `slotStart` (a UTC instant) with the validated
+/// `timeZone`; the browser guesses nothing. `consentVersion` comes from the
+/// server page so the browser never imports the legal documents. Items 11 and 12
+/// replace this form.
 export function BookingForm({
-  slots,
+  slotStart,
+  timeZone,
   consentVersion,
   sessionTypeId,
 }: {
-  slots: SlotOption[];
+  slotStart: string;
+  timeZone: string;
   consentVersion: string;
   /// The session chosen on step 1 (spec 0006); the server reads the length and
   /// price from this row, so only the id goes in the form.
@@ -40,16 +37,19 @@ export function BookingForm({
     startBookingAction,
     undefined,
   );
-  // Rendered as the input's value, not set into the DOM, because the browser
-  // zone is only known once hydrated.
-  const mounted = useMounted();
   // Controlled, so a failed submit (a taken slot, say) does not untick the box.
   const [consent, setConsent] = useState(false);
-  const timeZone = mounted
-    ? Intl.DateTimeFormat().resolvedOptions().timeZone
-    : "Asia/Kolkata";
 
   const errors = state?.fieldErrors ?? {};
+  // Back to step 2 for the same session and zone, built from this form's own
+  // hidden fields (spec 0007, AC-8).
+  const chooseTimeHref = `/book?${new URLSearchParams({
+    step: "time",
+    session: sessionTypeId,
+    tz: timeZone,
+  }).toString()}`;
+  const timeGone =
+    state?.message === snippets.slotTakenError || errors.slotStart;
 
   return (
     <form
@@ -66,7 +66,14 @@ export function BookingForm({
       className="flex w-full flex-col gap-6"
     >
       {state?.message ? (
-        <Alert tone="danger">{state.message}</Alert>
+        <Alert tone="danger">
+          <p>{state.message}</p>
+          {timeGone ? (
+            <a href={chooseTimeHref} className={linkClass}>
+              {snippets.changeTimeLink}
+            </a>
+          ) : undefined}
+        </Alert>
       ) : undefined}
       {errors.session ? (
         <Alert tone="danger">
@@ -83,25 +90,16 @@ export function BookingForm({
         readOnly
       />
 
-      <fieldset className="flex flex-col gap-3">
-        <legend className="text-label mb-3">Choose a time (IST)</legend>
-        <RadioCardGroup name="slotStart" required aria-label="Available times">
-          {slots.map((slot) => (
-            <RadioCard
-              key={slot.value}
-              value={slot.value}
-              title={slot.label}
-              data-ends-at={slot.endsAt}
-              aria-invalid={errors.slotStart ? true : undefined}
-            />
-          ))}
-        </RadioCardGroup>
-        {errors.slotStart ? (
-          <p role="alert" className="text-helper text-destructive">
-            {errors.slotStart}
-          </p>
-        ) : undefined}
-      </fieldset>
+      <input type="hidden" name="slotStart" value={slotStart} readOnly />
+      <input type="hidden" name="timeZone" value={timeZone} readOnly />
+      {errors.slotStart ? (
+        <Alert tone="danger">
+          <p>{errors.slotStart}</p>
+          <a href={chooseTimeHref} className={linkClass}>
+            {snippets.changeTimeLink}
+          </a>
+        </Alert>
+      ) : undefined}
 
       <Field label="Preferred name" error={errors.preferredName}>
         <Input
@@ -120,7 +118,6 @@ export function BookingForm({
           maxLength={254}
         />
       </Field>
-      <input type="hidden" name="timeZone" value={timeZone} readOnly />
       <input
         type="hidden"
         name="consentVersion"

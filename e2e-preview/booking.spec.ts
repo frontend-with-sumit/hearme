@@ -41,13 +41,18 @@ test("a visitor books, pays, is confirmed, gets the email, and the slot is then 
        WHERE "status" IN ('HELD', 'CONFIRMED')`,
     );
 
-    // First attempt: the first listed slot.
+    // First attempt: the first open time, through steps 1 and 2.
     await page.goto("/book");
+    await page.getByRole("radio").first().check({ force: true });
+    await page.getByRole("button", { name: "Choose a time" }).click();
     const firstSlot = page.getByRole("radio").first();
     const slotLabel = await firstSlot.evaluate(
       (el) => el.closest("label")?.textContent ?? "",
     );
     await firstSlot.check({ force: true });
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page).toHaveURL(/step=details/);
+    const detailsUrl = page.url();
     await page.getByLabel("Preferred name").fill(NAME);
     await page.getByLabel("Email").fill(email);
     await page.getByRole("button", { name: "Continue to payment" }).click();
@@ -96,19 +101,16 @@ test("a visitor books, pays, is confirmed, gets the email, and the slot is then 
       )
       .toBe(true);
 
-    // A second attempt at the same slot is refused (it stays listed on purpose).
-    await page.goto("/book");
-    await page.getByRole("radio").first().check({ force: true });
-    await page.getByLabel("Preferred name").fill("Second Visitor");
-    await page.getByLabel("Email").fill(email);
-    await page.getByRole("button", { name: "Continue to payment" }).click();
-    await expect(page.getByText("That time was just taken")).toBeVisible();
+    // A second attempt at the same time is refused: the old address no longer
+    // finds that time open, so step 2 says so and offers other times.
+    await page.goto(detailsUrl);
+    await expect(
+      page.getByText("That time is no longer available"),
+    ).toBeVisible();
     expect(slotLabel).not.toBe("");
 
     // No plaintext name or email anywhere in the database (AC-3).
-    expect(await findPlaintext(pool, [NAME, "Second Visitor", email])).toEqual(
-      [],
-    );
+    expect(await findPlaintext(pool, [NAME, email])).toEqual([]);
   } finally {
     await pool.end();
   }

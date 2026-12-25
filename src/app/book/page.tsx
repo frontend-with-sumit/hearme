@@ -9,6 +9,22 @@ import {
   type BookableSession,
   type SearchParams,
 } from "@/booking/book-view";
+import {
+  alertText,
+  DatePicker,
+  TIME_ERROR_ID,
+  TIME_FIELDSET_ID,
+  TIME_FORM_ID,
+} from "@/booking/date-picker";
+import { dateInZone, dayHeading, timeLabel } from "@/booking/calendar-view";
+import { loadPageAvailability } from "@/booking/load-availability";
+import {
+  bookHref,
+  resolveStepView,
+  type StepView,
+} from "@/booking/step-two-view";
+import { IST_ZONE } from "@/booking/time-zone";
+import { ZoneDetect } from "@/booking/zone-detect";
 import { BookingForm } from "@/booking/booking-form";
 import { BookingShell } from "@/booking/booking-shell";
 import { fillTokens } from "@/booking/fill-tokens";
@@ -16,11 +32,11 @@ import { NoChoiceGuard } from "@/booking/no-choice-guard";
 import { formatPrice, priceIncludingGst } from "@/booking/price";
 import {
   SESSION_ERROR_ID,
+  SESSION_FIELDSET_ID,
   SessionPicker,
   sessionErrorText,
   type SessionCard,
 } from "@/booking/session-picker";
-import { generateSlots } from "@/booking/slots";
 import { CONSENT_VERSION, REFUND_WINDOW_HOURS } from "@/legal/content";
 import { snippets } from "@/legal/content/snippets";
 import { CrisisNotice } from "@/legal/crisis-notice";
@@ -50,15 +66,6 @@ const loadSessions = cache(async (): Promise<BookableSession[]> =>
   }),
 );
 
-const slotLabel = new Intl.DateTimeFormat("en-IN", {
-  timeZone: "Asia/Kolkata",
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-  hour: "numeric",
-  minute: "2-digit",
-});
-
 /// "30 minutes · one thing off your chest", or just "30 minutes" with no tagline.
 const lengthLine = (session: BookableSession): string => {
   const length = fillTokens(snippets.sessionLength, {
@@ -77,37 +84,51 @@ const toCard = (session: BookableSession): SessionCard => ({
   ),
 });
 
-/// The page title carries the step 1 message, so a screen reader hears it first
-/// even without scripts (spec 0006, AC-2).
+/// Everything the page and its title need: the bookable sessions, the step 1
+/// view, and for steps 2 and 3 the step view worked out by one pure function.
+/// Both the page and `generateMetadata` call this, so they always agree, and the
+/// loads are cached per request (spec 0007, AC-10).
+async function resolveScreen(searchParams: Promise<SearchParams>) {
+  const sessions = await loadSessions();
+  const params = await searchParams;
+  const view = resolveBookView(params, sessions);
+  if (view.kind !== "time" && view.kind !== "details") {
+    return { sessions, view, step: undefined };
+  }
+  const longest = Math.max(...sessions.map((s) => s.durationMinutes));
+  const loaded = await loadPageAvailability(longest);
+  const step = resolveStepView({
+    params,
+    step: view.kind,
+    durationMinutes: view.session.durationMinutes,
+    now: loaded.now,
+    settings: loaded.settings.ok ? loaded.settings.value : undefined,
+    bookings: loaded.bookings,
+  });
+  return {
+    sessions,
+    view,
+    step,
+    settingsError: loaded.settings.ok ? undefined : loaded.settings.error,
+  };
+}
+
+/// The page title carries the first message, so a screen reader hears it first
+/// even without scripts (spec 0006, AC-2; spec 0007, AC-6).
 export async function generateMetadata({
   searchParams,
 }: PageProps<"/book">): Promise<Metadata> {
   await connection();
-  const view = resolveBookView(await searchParams, await loadSessions());
+  const { view, step } = await resolveScreen(searchParams);
   const base =
     view.kind === "choose" && view.error
       ? `${sessionErrorText(view.error)} · Book a session`
-      : "Book a session";
+      : step?.kind === "time" && step.alert
+        ? `${alertText(step.alert)} · ${snippets.stepTwoTitle}`
+        : step
+          ? snippets.stepTwoTitle
+          : "Book a session";
   return { title: `${base} · ${TITLE_SUFFIX}` };
-}
-
-/// The booking form for the chosen session. The slots depend on the current
-/// time, which is fine here: the page is rendered per request (`instant = false`).
-function Slots({ session }: { session: BookableSession }) {
-  const slots = generateSlots(new Date(), session.durationMinutes).map(
-    (slot) => ({
-      value: slot.startsAt.toISOString(),
-      label: slotLabel.format(slot.startsAt),
-      endsAt: slot.endsAt.toISOString(),
-    }),
-  );
-  return (
-    <BookingForm
-      slots={slots}
-      consentVersion={CONSENT_VERSION}
-      sessionTypeId={session.id}
-    />
-  );
 }
 
 const ticks = [
@@ -142,7 +163,7 @@ function StepOne({
             tabIndex={-1}
             hidden={error === undefined}
           >
-            <p data-session-error-text>
+            <p data-choice-error-text>
               {error ? sessionErrorText(error) : snippets.chooseSessionError}
             </p>
           </Alert>
@@ -207,8 +228,78 @@ function StepOne({
       </form>
       <NoChoiceGuard
         formId={FORM_ID}
+        messageId={SESSION_ERROR_ID}
+        fieldsetId={SESSION_FIELDSET_ID}
+        inputName="session"
         chooseMessage={snippets.chooseSessionError}
       />
+    </BookingShell>
+  );
+}
+
+const centred = "mx-auto flex w-full max-w-xl flex-col gap-6 px-5 py-16";
+
+/// A calm full page message (not open, no times open): never an error page.
+function CalmMessage({ children }: { children: string }) {
+  return (
+    <div className={centred}>
+      <h1 className="text-heading-1 font-serif">
+        {snippets.bookStepTimeHeading}
+      </h1>
+      <p>{children}</p>
+      <CrisisNotice />
+    </div>
+  );
+}
+
+/// "Thursday, 8 October · 4:30 PM" for an instant in a zone.
+const whenText = (slot: Date, zone: string): string =>
+  `${dayHeading(dateInZone(slot, zone))} · ${timeLabel(slot, zone, false)}`;
+
+function StepThree({
+  step,
+  sessionId,
+}: {
+  step: Extract<StepView, { kind: "details" }>;
+  sessionId: string;
+}) {
+  const slot = step.slot.toISOString();
+  return (
+    <BookingShell
+      step={3}
+      backHref={bookHref({
+        step: "time",
+        session: sessionId,
+        tz: step.zone,
+        slot,
+      })}
+    >
+      <div className="flex flex-col gap-6 px-5 pb-10">
+        <h1 className="text-heading-1 font-serif">
+          {snippets.detailsStepHeading}
+        </h1>
+        <CrisisNotice />
+        <section
+          aria-labelledby="chosen-time"
+          className="bg-card rounded-card flex flex-col gap-1 p-[18px]"
+        >
+          <h2 id="chosen-time" className="text-eyebrow text-primary uppercase">
+            {snippets.chosenTimeLabel}
+          </h2>
+          <p className="font-semibold">{whenText(step.slot, step.zone)}</p>
+          <p className="text-muted-foreground text-body-small">
+            {fillTokens(snippets.chosenTimeInIst, {
+              time: whenText(step.slot, IST_ZONE),
+            })}
+          </p>
+        </section>
+        <BookingForm
+          slotStart={slot}
+          timeZone={step.zone}
+          consentVersion={CONSENT_VERSION}
+          sessionTypeId={sessionId}
+        />
+      </div>
     </BookingShell>
   );
 }
@@ -219,33 +310,51 @@ async function BookContent({
   searchParams: Promise<SearchParams>;
 }) {
   await connection();
-  const sessions = await loadSessions();
-  const view = resolveBookView(await searchParams, sessions);
+  const { sessions, view, step, settingsError } =
+    await resolveScreen(searchParams);
 
   if (view.kind === "closed") {
     // Not a 500: a calm message, and an error in the log for the owner (AC-10).
     log.error("no bookable session type on /book");
-    return (
-      <div className="mx-auto flex w-full max-w-xl flex-col gap-6 px-5 py-16">
-        <h1 className="text-heading-1 font-serif">
-          {snippets.bookStepTimeHeading}
-        </h1>
-        <p>{snippets.bookingClosed}</p>
-        <CrisisNotice />
-      </div>
-    );
+    return <CalmMessage>{snippets.bookingClosed}</CalmMessage>;
   }
 
-  if (view.kind === "time") {
+  if ((view.kind === "time" || view.kind === "details") && step) {
+    const session = view.session;
+    if (step.kind === "notOpen") {
+      // Field names only, never values, so the log holds no personal data.
+      log.error("availability settings missing or unusable", {
+        fields: settingsError?.fields ?? [],
+      });
+      return <CalmMessage>{snippets.bookingClosed}</CalmMessage>;
+    }
+    if (step.kind === "noTimes") {
+      return (
+        <CalmMessage>
+          {fillTokens(snippets.noTimesOpen, { days: step.days })}
+        </CalmMessage>
+      );
+    }
+    if (step.kind === "details") {
+      return <StepThree step={step} sessionId={session.id} />;
+    }
     return (
-      <BookingShell step={2} backHref={`/book?session=${view.session.id}`}>
-        <div className="flex flex-col gap-8 px-5 pb-10">
-          <h1 className="text-heading-1 font-serif">
-            {snippets.bookStepTimeHeading}
-          </h1>
-          <CrisisNotice />
-          <Slots session={view.session} />
-        </div>
+      <BookingShell step={2} backHref={`/book?session=${session.id}`}>
+        <DatePicker
+          view={step}
+          sessionId={session.id}
+          durationMinutes={session.durationMinutes}
+          headline={snippets.stepTwoHeading}
+          crisis={<CrisisNotice />}
+        />
+        <NoChoiceGuard
+          formId={TIME_FORM_ID}
+          messageId={TIME_ERROR_ID}
+          fieldsetId={TIME_FIELDSET_ID}
+          inputName="slot"
+          chooseMessage={snippets.chooseTimeAlert}
+        />
+        {step.tzGiven ? undefined : <ZoneDetect />}
       </BookingShell>
     );
   }
@@ -253,8 +362,8 @@ async function BookContent({
   return (
     <StepOne
       sessions={sessions}
-      selectedId={view.selectedId}
-      error={view.error}
+      selectedId={view.kind === "choose" ? view.selectedId : undefined}
+      error={view.kind === "choose" ? view.error : undefined}
     />
   );
 }
@@ -267,8 +376,7 @@ export const instant = false;
 
 /// The one /book page (spec 0004, AC-1; spec 0006). The step and the chosen
 /// session live in the address, so back, refresh and no scripts all work and
-/// nothing is stored. Taken slots stay listed on purpose: the database rejects a
-/// second attempt, which the e2e run checks.
+/// nothing is stored.
 export default function BookPage({ searchParams }: PageProps<"/book">) {
   return <BookContent searchParams={searchParams} />;
 }

@@ -4,7 +4,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "../generated/prisma/client";
 import { CONSENT_VERSION } from "../legal/content";
 import { ensureCancellationPolicy } from "../legal/policy";
-import { generateSlots } from "../booking/slots";
+import {
+  ensureOpenHours,
+  openStart,
+} from "../booking/availability-test-support";
 import { createBookingHold } from "../shared/booking";
 import { ensureSessionTypes } from "../booking/session-types";
 import { startBooking } from "../booking/start-booking";
@@ -61,20 +64,7 @@ describe.skipIf(!url)("Razorpay webhook on real Postgres", () => {
     sessionTypeId30 = (
       await db.sessionType.findFirstOrThrow({ where: { durationMinutes: 30 } })
     ).id;
-    if ((await db.availabilitySettings.count()) === 0) {
-      await db.availabilitySettings.create({
-        data: {
-          weeklyHours: {},
-          blockedDates: [],
-          bufferMinutes: 15,
-          minNoticeMinutes: 60,
-          bookingWindowDays: 30,
-          maxPerDay: 4,
-          holdLengthMinutes: 10,
-          busyCalendarIds: [],
-        },
-      });
-    }
+    await ensureOpenHours(db);
     await ensureCancellationPolicy(db, new Date());
   });
 
@@ -118,7 +108,7 @@ describe.skipIf(!url)("Razorpay webhook on real Postgres", () => {
     const result = await startBooking(
       {
         sessionTypeId: sessionTypeId30,
-        slotStart: generateSlots(now, 30)[0].startsAt.toISOString(),
+        slotStart: (await openStart(db, now, 30, 0)).toISOString(),
         preferredName: "Asha Verma",
         email: "asha@example.com",
         timeZone: "Asia/Kolkata",

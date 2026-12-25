@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { Client } from "pg";
+
+import { openBookingForm } from "./booking-flow";
 
 // App level checks for the legal pages, the footer and the consent box
 // (spec 0005, AC-15). The /book checks need a seeded database: they read the
@@ -13,15 +15,6 @@ const PAGES = [
   { path: "/refunds", title: "Refund policy" },
   { path: "/crisis", title: "Urgent help" },
 ] as const;
-
-/// Goes to step 1, picks the first session and presses "Choose a time", which
-/// lands on the booking form (step 2, spec 0006).
-async function openBookingForm(page: Page) {
-  await page.goto("/book");
-  await page.getByRole("radio").first().check({ force: true });
-  await page.getByRole("button", { name: "Choose a time" }).click();
-  await expect(page).toHaveURL(/\/book\?step=time&session=/);
-}
 
 for (const { path, title } of PAGES) {
   test(`${path} has one heading, a draft banner and noindex`, async ({
@@ -212,7 +205,6 @@ test.describe("the consent box on /book", () => {
     await openBookingForm(page);
     await expect(page.getByRole("checkbox")).not.toBeChecked();
 
-    await page.getByRole("radio").first().check({ force: true });
     await page.getByLabel("Preferred name").fill("Asha");
     await page.getByLabel("Email").fill("asha@example.com");
     await page.getByRole("button", { name: "Continue to payment" }).click();
@@ -224,18 +216,16 @@ test.describe("the consent box on /book", () => {
       "aria-invalid",
       "true",
     );
-    await expect(page).toHaveURL(/\/book\?step=time&session=/);
+    await expect(page).toHaveURL(/\/book\?step=details&session=/);
     // The visitor does not have to start again.
     await expect(page.getByLabel("Preferred name")).toHaveValue("Asha");
     await expect(page.getByLabel("Email")).toHaveValue("asha@example.com");
-    await expect(page.getByRole("radio").first()).toBeChecked();
   });
 
   test("a ticked box stays ticked after the server rejects the form", async ({
     page,
   }) => {
     await openBookingForm(page);
-    await page.getByRole("radio").first().check({ force: true });
     await page.getByLabel("Preferred name").fill("Asha");
     await page.getByLabel("Email").fill("asha@example.com");
     await page.getByRole("checkbox").click();

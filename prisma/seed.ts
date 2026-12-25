@@ -6,6 +6,7 @@ import { config } from "dotenv";
 config({ path: join(__dirname, "../.env.development.local") });
 config({ path: join(__dirname, "../.env") });
 
+import { LAUNCH_WEEKLY_HOURS } from "../src/booking/availability-settings";
 import { ensureSessionTypes } from "../src/booking/session-types";
 import { ensureCancellationPolicy } from "../src/legal/policy";
 import { getDb } from "../src/shared/db";
@@ -25,7 +26,7 @@ async function main() {
   if (availabilityCount === 0) {
     await db.availabilitySettings.create({
       data: {
-        weeklyHours: {},
+        weeklyHours: LAUNCH_WEEKLY_HOURS,
         blockedDates: [],
         bufferMinutes: 15,
         minNoticeMinutes: 60,

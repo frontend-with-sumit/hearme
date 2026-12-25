@@ -115,6 +115,35 @@ export const snippets = {
     "That session is not available. Please choose again.",
   chooseAgainLink: "Choose a session again",
   bookingClosed: "Booking is not open right now. Please check back soon.",
+  /// Shown on the form when the chosen time is no longer open (spec 0007, AC-8).
+  slotTakenError: "That time was just taken. Please choose another.",
+
+  /// Booking step 2, "date and time" (spec 0007, AC-11). Figma wording, draft
+  /// copy until a person reviews it. `{tokens}` are filled in at render.
+  stepTwoHeading: "When suits you?",
+  stepTwoTitle: "Choose a date and time",
+  monthPreviousLabel: "Previous month",
+  monthNextLabel: "Next month",
+  dayAvailableLabel: "{date}, times available",
+  dayUnavailableLabel: "{date}, not available",
+  sessionLengthShort: "{minutes} min",
+  timesGroupHint: "Start times",
+  zoneIst: "India Standard Time (IST)",
+  zoneChange: "Change",
+  zoneSelectLabel: "Your time zone",
+  zoneUpdate: "Update",
+  continueButton: "Continue",
+  stepTwoNote:
+    "Only open times are shown. Nothing from her calendar is visible to you.",
+  chooseTimeAlert: "Please choose a time.",
+  slotGoneAlert: "That time is no longer available. Please choose another.",
+  noTimesOpen:
+    "No times are open in the next {days} days. Please check back soon.",
+  /// Placeholder step 3 (spec 0007, AC-7), replaced by item 11.
+  detailsStepHeading: "Your details",
+  chosenTimeLabel: "Your time",
+  chosenTimeInIst: "{time} in India (IST)",
+  changeTimeLink: "Change time",
 
   /// The legal pages (AC-2).
   draftBanner: "Draft, not yet reviewed",

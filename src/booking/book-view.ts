@@ -23,7 +23,8 @@ export type BookView =
       /// "choose": nothing picked. "unavailable": a value that cannot be used.
       error: "choose" | "unavailable" | undefined;
     }
-  | { kind: "time"; session: BookableSession };
+  /// Step 2 (`step=time`) and the placeholder step 3 (`step=details`), spec 0007.
+  | { kind: "time" | "details"; session: BookableSession };
 
 const first = (value: string | string[] | undefined): string | undefined =>
   Array.isArray(value) ? value[0] : value;
@@ -35,7 +36,8 @@ export function resolveBookView(
 ): BookView {
   if (sessions.length === 0) return { kind: "closed" };
 
-  const wantsTime = first(params.step) === "time";
+  const step = first(params.step);
+  const wantsTime = step === "time" || step === "details";
   const rawSession = first(params.session);
   const present = rawSession !== undefined && rawSession !== "";
   const parsed = parseSessionParam(params.session);
@@ -43,7 +45,7 @@ export function resolveBookView(
 
   if (match) {
     return wantsTime
-      ? { kind: "time", session: match }
+      ? { kind: step === "details" ? "details" : "time", session: match }
       : { kind: "choose", selectedId: match.id, error: undefined };
   }
 

@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
+import { openBookingForm } from "./booking-flow";
+
 // App level checks for booking step 1, "choose a session" (spec 0006, AC-9,
 // AC-11, AC-12). They read the seeded session types (30 and 60 minutes), so CI
 // seeds the database before this runs. The Sentry browser SDK is not installed,
@@ -13,17 +15,9 @@ const UNAVAILABLE_MESSAGE =
 const cardFor = (page: Page, name: string) =>
   page.getByRole("radio", { name: new RegExp(name) });
 
-/// The minutes between the start and end of the first slot on step 2.
-async function firstSlotMinutes(page: Page): Promise<number> {
-  const card = page.locator('[data-slot="radio-card"][data-ends-at]').first();
-  await expect(card).toBeVisible();
-  const [start, end] = await Promise.all([
-    card.getAttribute("value"),
-    card.getAttribute("data-ends-at"),
-  ]);
-  return (
-    (new Date(end ?? "").getTime() - new Date(start ?? "").getTime()) / 60_000
-  );
+/// Step 2 shows the chosen session's length beside the day ("30 min").
+async function expectSessionMinutes(page: Page, minutes: number) {
+  await expect(page.getByText(`${minutes} min`, { exact: true })).toBeVisible();
 }
 
 test("shows step 1 with both cards, the labels and nothing chosen", async ({
@@ -65,16 +59,17 @@ for (const { name, minutes } of [
   { name: "A conversation", minutes: 30 },
   { name: "A longer conversation", minutes: 60 },
 ]) {
-  test(`choosing "${name}" leads to step 2 with ${minutes} minute slots`, async ({
+  test(`choosing "${name}" leads to step 2 for ${minutes} minute sessions`, async ({
     page,
   }) => {
     await page.goto("/book");
     await cardFor(page, name).check({ force: true });
     await page.getByRole("button", { name: "Choose a time" }).click();
 
-    await expect(page).toHaveURL(/\/book\?step=time&session=[0-9a-f-]{36}$/);
+    // A zone suggestion from the browser may add `tz`, so the address is not exact.
+    await expect(page).toHaveURL(/\/book\?step=time&session=[0-9a-f-]{36}/);
     await expect(page.getByText("2/4", { exact: true })).toBeVisible();
-    expect(await firstSlotMinutes(page)).toBe(minutes);
+    await expectSessionMinutes(page, minutes);
   });
 }
 
@@ -140,7 +135,7 @@ test.describe("without scripts", () => {
     await page.getByRole("button", { name: "Choose a time" }).click();
 
     await expect(page).toHaveURL(/step=time&session=/);
-    expect(await firstSlotMinutes(page)).toBe(60);
+    await expectSessionMinutes(page, 60);
     await page.getByRole("link", { name: "Back" }).click();
     await expect(cardFor(page, "A longer conversation")).toBeChecked();
   });
@@ -250,15 +245,10 @@ test("step 1 sets no cookie and talks only to its own origin", async ({
   expect(page.url()).not.toContain("session=");
 });
 
-test("step 2 shows the session error with a link back to step 1 when the session is rejected (AC-5)", async ({
+test("step 3 shows the session error with a link back to step 1 when the session is rejected (AC-5)", async ({
   page,
 }) => {
-  await page.goto("/book");
-  await cardFor(page, "A conversation").check({ force: true });
-  await page.getByRole("button", { name: "Choose a time" }).click();
-  await expect(page).toHaveURL(/step=time/);
-
-  await page.locator('[data-slot="radio-card"][data-ends-at]').first().click();
+  await openBookingForm(page, "A conversation");
   await page.getByLabel("Preferred name").fill("Test Person");
   await page.getByLabel("Email").fill("test.person@example.com");
   await page.getByRole("checkbox").check();

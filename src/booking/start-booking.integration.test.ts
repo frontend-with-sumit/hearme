@@ -5,7 +5,7 @@ import { CONSENT_VERSION, snippets } from "../legal/content";
 import { ensureCancellationPolicy } from "../legal/policy";
 import type { PaymentProvider } from "../shared/payments/payment-provider";
 import { priceIncludingGst } from "./price";
-import { generateSlots } from "./slots";
+import { ensureOpenHours, openStart } from "./availability-test-support";
 import { ensureSessionTypes } from "./session-types";
 import { startBooking } from "./start-booking";
 import type { StartBookingDeps } from "./start-booking";
@@ -49,20 +49,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     sessionTypeId30 = (
       await db.sessionType.findFirstOrThrow({ where: { durationMinutes: 30 } })
     ).id;
-    if ((await db.availabilitySettings.count()) === 0) {
-      await db.availabilitySettings.create({
-        data: {
-          weeklyHours: {},
-          blockedDates: [],
-          bufferMinutes: 15,
-          minNoticeMinutes: 60,
-          bookingWindowDays: 30,
-          maxPerDay: 4,
-          holdLengthMinutes: 10,
-          busyCalendarIds: [],
-        },
-      });
-    }
+    await ensureOpenHours(db);
     await ensureCancellationPolicy(db, new Date());
     // A random "today" far ahead keeps runs apart from each other and from dev data.
     now = new Date(
@@ -95,12 +82,12 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     now: () => now,
   });
 
-  const slot = (index: number) =>
-    generateSlots(now, 30)[index].startsAt.toISOString();
+  const slot = async (index: number) =>
+    (await openStart(db, now, 30, index)).toISOString();
 
-  const form = (index: number) => ({
+  const form = async (index: number) => ({
     sessionTypeId: sessionTypeId30,
-    slotStart: slot(index),
+    slotStart: await slot(index),
     preferredName: "Asha Verma",
     email: "asha@example.com",
     timeZone: "Asia/Kolkata",
@@ -111,7 +98,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
   it("holds the slot, stores encrypted contact details and creates the order and Payment row", async () => {
     const payments = okPayments();
 
-    const result = await startBooking(form(0), deps(payments));
+    const result = await startBooking(await form(0), deps(payments));
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -146,18 +133,57 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
   });
 
   it("rejects a second attempt at a held slot as SLOT_TAKEN, writing no extra row and creating no order", async () => {
-    const first = await startBooking(form(1), deps(okPayments()));
+    const chosen = await form(1);
+    const first = await startBooking(chosen, deps(okPayments()));
     expect(first.ok).toBe(true);
     const before = await db.booking.count();
     const payments = okPayments();
 
-    const second = await startBooking(form(1), deps(payments));
+    const second = await startBooking(chosen, deps(payments));
 
     expect(second).toEqual({ ok: false, error: { kind: "SLOT_TAKEN" } });
     expect(await db.booking.count()).toBe(before);
     expect(payments.createOrder).not.toHaveBeenCalled();
     const held = await db.booking.findMany({ where: { status: "HELD" } });
     bookingIds.push(...held.map((b) => b.id));
+  });
+
+  it("returns SLOT_TAKEN when a time crosses the minimum notice before submit, writing nothing (spec 0007, AC-8)", async () => {
+    const chosen = await form(0);
+    const startMs = new Date(chosen.slotStart).getTime();
+    // 30 minutes before the start is inside the 60 minute notice.
+    const late = new Date(startMs - 30 * 60_000);
+    const before = await db.booking.count();
+    const payments = okPayments();
+
+    const result = await startBooking(chosen, {
+      db,
+      payments,
+      now: () => late,
+    });
+
+    expect(result).toEqual({ ok: false, error: { kind: "SLOT_TAKEN" } });
+    expect(await db.booking.count()).toBe(before);
+    expect(payments.createOrder).not.toHaveBeenCalled();
+  });
+
+  it("returns a calm NOT_OPEN, not a throw, when the hours data is unusable (spec 0007, AC-8, AC-9)", async () => {
+    const row = await db.availabilitySettings.findFirstOrThrow();
+    const chosen = await form(0);
+    const before = await db.booking.count();
+    const payments = okPayments();
+    await db.availabilitySettings.update({
+      where: { id: row.id },
+      data: { weeklyHours: [] },
+    });
+    try {
+      const result = await startBooking(chosen, deps(payments));
+      expect(result).toEqual({ ok: false, error: { kind: "NOT_OPEN" } });
+    } finally {
+      await ensureOpenHours(db);
+    }
+    expect(await db.booking.count()).toBe(before);
+    expect(payments.createOrder).not.toHaveBeenCalled();
   });
 
   it("cancels the hold at once when the order cannot be created, freeing the slot", async () => {
@@ -169,7 +195,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
       refund: vi.fn(),
     };
 
-    const result = await startBooking(form(2), deps(failing));
+    const result = await startBooking(await form(2), deps(failing));
 
     expect(result).toEqual({
       ok: false,
@@ -182,7 +208,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     bookingIds.push(cancelled.id);
     expect(cancelled.cancelledAt).toBeInstanceOf(Date);
     // The slot is free again.
-    const retry = await startBooking(form(2), deps(okPayments()));
+    const retry = await startBooking(await form(2), deps(okPayments()));
     expect(retry.ok).toBe(true);
     const held = await db.booking.findMany({ where: { status: "HELD" } });
     bookingIds.push(...held.map((b) => b.id));
@@ -223,7 +249,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
         const payments = okPayments();
 
         const result = await startBooking(
-          { ...form(4), ...change },
+          { ...(await form(4)), ...change },
           deps(payments),
         );
 
@@ -241,7 +267,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
 
     it("reports the consent error beside the other field errors", async () => {
       const result = await startBooking(
-        { ...form(4), email: "nope", consentAccepted: false },
+        { ...(await form(4)), email: "nope", consentAccepted: false },
         deps(okPayments()),
       );
 
@@ -257,25 +283,19 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     });
   });
 
-  it("rejects a time that is not a generated slot and bad fields, writing nothing", async () => {
+  it("rejects a time that is not open and bad fields, writing nothing", async () => {
     const before = await db.booking.count();
 
     const notASlot = await startBooking(
-      { ...form(0), slotStart: "2100-01-01T04:45:00.000Z" },
+      { ...(await form(0)), slotStart: "2100-01-01T04:45:00.000Z" },
       deps(okPayments()),
     );
     const badFields = await startBooking(
-      { ...form(0), preferredName: "  ", email: "nope" },
+      { ...(await form(0)), preferredName: "  ", email: "nope" },
       deps(okPayments()),
     );
 
-    expect(notASlot).toMatchObject({
-      ok: false,
-      error: {
-        kind: "INVALID_INPUT",
-        fieldErrors: { slotStart: expect.any(String) },
-      },
-    });
+    expect(notASlot).toEqual({ ok: false, error: { kind: "SLOT_TAKEN" } });
     expect(badFields).toMatchObject({
       ok: false,
       error: {
@@ -304,9 +324,10 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     const payments = await db.payment.count();
     const provider = okPayments();
 
+    const base = await form(4);
     const outcomes = await Promise.all(
       ["", "not-a-uuid", crypto.randomUUID(), retired.id].map((id) =>
-        startBooking({ ...form(4), sessionTypeId: id }, deps(provider)),
+        startBooking({ ...base, sessionTypeId: id }, deps(provider)),
       ),
     );
 
@@ -328,13 +349,13 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     const sixty = await db.sessionType.findFirstOrThrow({
       where: { durationMinutes: 60 },
     });
-    const first = generateSlots(now, 60)[9];
+    const first = await openStart(db, now, 60, 9);
 
     const result = await startBooking(
       {
-        ...form(9),
+        ...(await form(9)),
         sessionTypeId: sixty.id,
-        slotStart: first.startsAt.toISOString(),
+        slotStart: first.toISOString(),
       },
       deps(okPayments()),
     );
@@ -374,9 +395,9 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
 
     const result = await startBooking(
       {
-        ...form(0),
+        ...(await form(0)),
         sessionTypeId: taxed.id,
-        slotStart: generateSlots(later, 30)[0].startsAt.toISOString(),
+        slotStart: (await openStart(db, later, 30, 0)).toISOString(),
       },
       { db, payments, now: () => later },
     );
@@ -399,7 +420,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
 
   it("falls back to Asia/Kolkata for an unknown time zone", async () => {
     const result = await startBooking(
-      { ...form(3), timeZone: "Mars/Olympus" },
+      { ...(await form(3)), timeZone: "Mars/Olympus" },
       deps(okPayments()),
     );
 
@@ -439,7 +460,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
       },
     });
 
-    const outcome = await startBooking(form(8), {
+    const outcome = await startBooking(await form(8), {
       ...deps(failing),
       db: failingDb,
     }).then(
@@ -473,7 +494,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
       },
     });
 
-    const result = await startBooking(form(7), {
+    const result = await startBooking(await form(7), {
       ...deps(payments),
       db: failingDb,
     });

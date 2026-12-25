@@ -8,15 +8,15 @@ import { log } from "../shared/logger";
 import type { PaymentProvider } from "../shared/payments/payment-provider";
 import type { Result } from "../shared/result";
 import { priceIncludingGst } from "./price";
-import { findSlot, generateSlots } from "./slots";
+import { isOpenStart } from "./availability";
+import { loadAvailability } from "./load-availability";
+import { IST_ZONE, isValidTimeZone } from "./time-zone";
 
 /// The server side of "submit the /book form" (spec 0004, AC-1 to AC-4): validate,
 /// hold the slot in one insert with the encrypted contact details, create the
 /// Razorpay Order and its Payment row, and free the slot again if the order
 /// cannot be created. Dependencies are passed in so tests can use a fake
 /// payment provider and a real database.
-
-const DEFAULT_TIME_ZONE = "Asia/Kolkata";
 
 export type StartBookingInput = {
   /// The session type the visitor chose on step 1 (spec 0006). Only an id: the
@@ -35,6 +35,8 @@ export type StartBookingInput = {
 export type StartBookingError =
   | { kind: "INVALID_INPUT"; fieldErrors: Record<string, string> }
   | { kind: "SLOT_TAKEN" }
+  /// Her hours are missing or unusable: a calm "not open" for the visitor (spec 0007, AC-8).
+  | { kind: "NOT_OPEN" }
   | { kind: "PAYMENT_UNAVAILABLE" };
 
 export type StartBookingDeps = {
@@ -42,15 +44,6 @@ export type StartBookingDeps = {
   payments: PaymentProvider;
   now: () => Date;
 };
-
-function isValidTimeZone(value: string): boolean {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /// The one message for a missing, unknown or not bookable session (spec 0006, AC-5).
 const SESSION_ERROR = snippets.sessionUnavailableError;
@@ -71,7 +64,7 @@ const inputSchema = z.object({
   // A bad zone falls back to IST instead of blocking the booking.
   timeZone: z
     .string()
-    .transform((value) => (isValidTimeZone(value) ? value : DEFAULT_TIME_ZONE)),
+    .transform((value) => (isValidTimeZone(value) ? value : IST_ZONE)),
 });
 
 /// The consent error to show, if any (spec 0005, AC-6). A box left unticked wins
@@ -132,25 +125,46 @@ export async function startBooking(
     where: { effectiveFrom: { lte: now } },
     orderBy: { effectiveFrom: "desc" },
   });
-  const availability = await db.availabilitySettings.findFirst();
-  if (!policy || !availability) {
+  if (!policy) {
     // Missing seed data is a setup error, not something a visitor can fix.
     throw new Error("Seed data is missing: run the database seed");
   }
 
-  const slot = findSlot(
-    generateSlots(now, sessionType.durationMinutes),
-    new Date(input.slotStart),
+  // The same loaded data and the same pure function the step 2 page uses, so
+  // the page never offers a time this check would refuse (spec 0007, AC-8).
+  const availability = await loadAvailability(
+    db,
+    now,
+    sessionType.durationMinutes,
   );
-  if (!slot) {
-    return {
-      ok: false,
-      error: {
-        kind: "INVALID_INPUT",
-        fieldErrors: { slotStart: "Choose one of the listed times" },
-      },
-    };
+  if (
+    !availability.settings.ok ||
+    availability.holdLengthMinutes === undefined
+  ) {
+    log.error("availability settings missing or unusable", {
+      fields: availability.settings.ok
+        ? []
+        : availability.settings.error.fields,
+    });
+    return { ok: false, error: { kind: "NOT_OPEN" } };
   }
+  const startsAt = new Date(input.slotStart);
+  const open = isOpenStart(
+    {
+      now,
+      durationMinutes: sessionType.durationMinutes,
+      settings: availability.settings.value,
+      bookings: availability.bookings,
+      busyBlocks: [],
+    },
+    startsAt,
+  );
+  if (!open) {
+    return { ok: false, error: { kind: "SLOT_TAKEN" } };
+  }
+  const endsAt = new Date(
+    startsAt.getTime() + sessionType.durationMinutes * 60_000,
+  );
 
   // The amount charged: the same function the step 1 cards use (spec 0006, AC-6).
   const totalInPaise = priceIncludingGst(
@@ -170,8 +184,8 @@ export async function startBooking(
       gstRatePercent: sessionType.gstRatePercent,
       timeZone: input.timeZone,
       consentVersion: CONSENT_VERSION,
-      startsAt: slot.startsAt,
-      endsAt: slot.endsAt,
+      startsAt,
+      endsAt,
       holdExpiresAt: new Date(
         now.getTime() + availability.holdLengthMinutes * 60_000,
       ),
