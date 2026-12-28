@@ -156,7 +156,7 @@ Show only real, open slots computed from her availability settings, buffer, mini
 - [x] Verify it: `/check verify booking step 2 date & time`
 - [x] Test it: `/test booking step 2 date & time`
 - [x] Review it (fresh model): `/check review booking step 2 date & time`
-- [ ] Document it: `/document booking step 2 date & time`
+- [x] Document it: `/document booking step 2 date & time`
 Spec [0007](../specs/0007-booking-step-2-date-time/index.md) · code in `src/booking/`, `src/app/book/`, `src/legal/content/`, `prisma/`, `e2e/`
 
 ### 11. Booking step 3: Details · needs a decision
