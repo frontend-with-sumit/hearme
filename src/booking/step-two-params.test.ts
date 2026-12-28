@@ -66,3 +66,15 @@ describe("parseStepTwoParams", () => {
     ).toBeUndefined();
   });
 });
+
+describe("parseStepTwoParams hold (spec 0008, AC-6)", () => {
+  const TOKEN = "00000000-0000-4000-8000-000000000001";
+  it("keeps a token shaped value, lowercased, and ignores anything else", () => {
+    expect(parseStepTwoParams({ hold: TOKEN }).hold).toBe(TOKEN);
+    expect(parseStepTwoParams({ hold: TOKEN.toUpperCase() }).hold).toBe(TOKEN);
+    expect(parseStepTwoParams({ hold: [TOKEN, "x"] }).hold).toBe(TOKEN);
+    expect(parseStepTwoParams({ hold: "nope" }).hold).toBeUndefined();
+    expect(parseStepTwoParams({ hold: "" }).hold).toBeUndefined();
+    expect(parseStepTwoParams({}).hold).toBeUndefined();
+  });
+});

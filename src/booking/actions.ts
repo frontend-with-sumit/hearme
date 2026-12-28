@@ -37,6 +37,7 @@ export async function startBookingAction(
       consentAge: formData.get("consentAge") === "on",
       consentTerms: formData.get("consentTerms") === "on",
       consentVersionSeen: text(formData, "consentVersion"),
+      holdToken: text(formData, "holdToken"),
     },
     {
       db: getDb(),
@@ -49,6 +50,9 @@ export async function startBookingAction(
     redirect(`/booking/${result.value.joinToken}?pay=1`);
   }
   switch (result.error.kind) {
+    case "ALREADY_BOOKED":
+      // Paid or confirmed meanwhile: never "just taken", show its status.
+      redirect(`/booking/${result.error.joinToken}`);
     case "INVALID_INPUT":
       return { fieldErrors: result.error.fieldErrors };
     case "SLOT_TAKEN":

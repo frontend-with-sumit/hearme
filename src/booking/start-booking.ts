@@ -2,15 +2,16 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { PrismaClient } from "../generated/prisma/client";
 import { CONSENT_VERSION, snippets } from "../legal/content";
-import { createBookingHold } from "../shared/booking";
+import { createBookingHold, updateHoldDetails } from "../shared/booking";
 import { encryptField, hmacEmail } from "../shared/encryption";
 import { log } from "../shared/logger";
 import type { RateLimiter } from "../shared/rate-limit/rate-limiter";
 import type { Result } from "../shared/result";
 import { detailsFields } from "./details-input";
+import { classifyHold, findHoldRecord, parseHoldToken } from "./own-hold";
 import { holdLimitHit } from "./hold-limits";
 import type { HoldCaps, HoldLimit } from "./hold-limits";
-import { isOpenStart } from "./availability";
+import { isOpenStart, withoutBooking } from "./availability";
 import { loadAvailability } from "./load-availability";
 import { IST_ZONE, canonicalTimeZone } from "./time-zone";
 
@@ -35,6 +36,9 @@ export type StartBookingInput = {
   consentTerms: boolean;
   /// The consent version the form was rendered with, to detect stale terms.
   consentVersionSeen: string;
+  /// The `joinToken` of the visitor's own hold when they came back to change
+  /// their details (spec 0008, AC-6). Anything that is not a known live hold is ignored.
+  holdToken?: string;
 };
 
 export type StartBookingError =
@@ -46,7 +50,9 @@ export type StartBookingError =
   /// 0008, AC-8): both fail closed with the same calm message.
   | { kind: "RATE_LIMITED" }
   /// A live hold already exists for this email, or too many holds in total.
-  | { kind: "HOLD_LIMIT"; cap: HoldLimit };
+  | { kind: "HOLD_LIMIT"; cap: HoldLimit }
+  /// The `hold` was paid or confirmed meanwhile: send the visitor to its status page.
+  | { kind: "ALREADY_BOOKED"; joinToken: string };
 
 export type StartBookingDeps = {
   db: PrismaClient;
@@ -89,6 +95,32 @@ function consentErrors(input: StartBookingInput): Record<string, string> {
   return input.consentVersionSeen === CONSENT_VERSION
     ? {}
     : { consent: snippets.consentOutdatedError };
+}
+
+/// The validated details as encrypted envelopes bound to a booking id, each field
+/// on its own (spec 0008, AC-2, AC-4). An empty phone or note stays undefined.
+function encryptedDetails(
+  input: {
+    preferredName: string;
+    email: string;
+    phone: string | undefined;
+    note: string | undefined;
+  },
+  bookingId: string,
+) {
+  return {
+    clientName: encryptField(input.preferredName, bookingId, "clientName"),
+    clientEmail: encryptField(input.email, bookingId, "clientEmail"),
+    emailLookupHmac: hmacEmail(input.email),
+    clientPhone:
+      input.phone === undefined
+        ? undefined
+        : encryptField(input.phone, bookingId, "clientPhone"),
+    note:
+      input.note === undefined
+        ? undefined
+        : encryptField(input.note, bookingId, "note"),
+  };
 }
 
 /// Whether this submit may go ahead: false when the key is missing, the limit is
@@ -144,6 +176,20 @@ export async function startBooking(
     return { ok: false, error: { kind: "RATE_LIMITED" } };
   }
 
+  // The visitor's own hold, if the form carried one that is still theirs to change.
+  const holdToken = parseHoldToken(rawInput.holdToken);
+  const holdState = classifyHold(
+    holdToken ? await findHoldRecord(db, holdToken) : undefined,
+    now,
+  );
+  if (holdState?.kind === "PAID") {
+    return {
+      ok: false,
+      error: { kind: "ALREADY_BOOKED", joinToken: holdState.joinToken },
+    };
+  }
+  const own = holdState?.hold;
+
   const sessionType = await db.sessionType.findFirst({
     where: { id: input.sessionTypeId, isBookable: true },
   });
@@ -191,7 +237,8 @@ export async function startBooking(
       now,
       durationMinutes: sessionType.durationMinutes,
       settings: availability.settings.value,
-      bookings: availability.bookings,
+      // Her own hold never makes her own time look taken (AC-5).
+      bookings: withoutBooking(availability.bookings, own?.id),
       busyBlocks: [],
     },
     startsAt,
@@ -202,6 +249,7 @@ export async function startBooking(
   const cap = await holdLimitHit(db, {
     emailLookupHmac: hmacEmail(input.email),
     now,
+    ownBookingId: own?.id,
     caps: deps.holdCaps,
   });
   if (cap) {
@@ -211,21 +259,36 @@ export async function startBooking(
     startsAt.getTime() + sessionType.durationMinutes * 60_000,
   );
 
+  // Back and submit again: rewrite the same hold in place when it is still for
+  // this session and start (AC-6). If it ended meanwhile this falls through to a new hold.
+  if (
+    own &&
+    own.sessionTypeId === sessionType.id &&
+    own.startsAt.getTime() === startsAt.getTime()
+  ) {
+    const updated = await updateHoldDetails(
+      {
+        bookingId: own.id,
+        sessionTypeId: sessionType.id,
+        startsAt,
+        now,
+        ...encryptedDetails(input, own.id),
+        timeZone: input.timeZone,
+        consentVersion: CONSENT_VERSION,
+      },
+      db,
+    );
+    if (updated) {
+      log.info("booking hold updated", { bookingId: own.id });
+      return { ok: true, value: { joinToken: own.joinToken } };
+    }
+  }
+
   const bookingId = randomUUID();
   const hold = await createBookingHold(
     {
       id: bookingId,
-      clientName: encryptField(input.preferredName, bookingId, "clientName"),
-      clientEmail: encryptField(input.email, bookingId, "clientEmail"),
-      emailLookupHmac: hmacEmail(input.email),
-      clientPhone:
-        input.phone === undefined
-          ? undefined
-          : encryptField(input.phone, bookingId, "clientPhone"),
-      note:
-        input.note === undefined
-          ? undefined
-          : encryptField(input.note, bookingId, "note"),
+      ...encryptedDetails(input, bookingId),
       sessionTypeId: sessionType.id,
       cancellationPolicyId: policy.id,
       priceInPaise: sessionType.priceInPaise,
@@ -237,6 +300,8 @@ export async function startBooking(
       holdExpiresAt: new Date(
         now.getTime() + availability.holdLengthMinutes * 60_000,
       ),
+      // Moving to another time: the old hold goes in the same transaction.
+      cancelBookingId: own?.id,
     },
     db,
   );

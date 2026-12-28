@@ -160,6 +160,188 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     expect(await db.booking.count()).toBe(before);
   });
 
+  describe("update in place (spec 0008, AC-5, AC-6)", () => {
+    /// Holds a time with a fixed email and returns the booking row.
+    const holdAt = async (index: number, email: string) => {
+      const result = await startBooking(
+        { ...(await form(index)), email },
+        deps(),
+      );
+      if (!result.ok) throw new Error("hold failed");
+      const row = await db.booking.findUniqueOrThrow({
+        where: { joinToken: result.value.joinToken },
+      });
+      bookingIds.push(row.id);
+      return row;
+    };
+    const nameOf = (row: { id: string; clientName: unknown }) =>
+      decryptField(row.clientName as Envelope, row.id, "clientName");
+
+    it("rewrites the same hold: same token, same expiry, one booking, details re encrypted", async () => {
+      const email = uniqueEmail();
+      const first = await holdAt(30, email);
+      const before = await db.booking.count();
+
+      const again = await startBooking(
+        {
+          ...(await form(30)),
+          email,
+          preferredName: "Meera",
+          phone: "+91 98765 43210",
+          holdToken: first.joinToken,
+        },
+        // Later, so a (wrongly) extended hold would show.
+        { ...deps(), now: () => new Date(now.getTime() + 60_000) },
+      );
+
+      expect(again).toEqual({
+        ok: true,
+        value: { joinToken: first.joinToken },
+      });
+      expect(await db.booking.count()).toBe(before);
+      const row = await db.booking.findUniqueOrThrow({
+        where: { id: first.id },
+      });
+      expect(nameOf(row)).toBe("Meera");
+      expect(
+        decryptField(row.clientPhone as Envelope, row.id, "clientPhone"),
+      ).toBe("+919876543210");
+      expect(row.holdExpiresAt?.getTime()).toBe(first.holdExpiresAt?.getTime());
+      expect(row.joinToken).toBe(first.joinToken);
+      expect(row.status).toBe("HELD");
+    });
+
+    it("sets a removed phone and note back to nothing", async () => {
+      const email = uniqueEmail();
+      const first = await startBooking(
+        { ...(await form(31)), email, phone: "1234567", note: "hi" },
+        deps(),
+      );
+      if (!first.ok) throw new Error("hold failed");
+      const row = await db.booking.findUniqueOrThrow({
+        where: { joinToken: first.value.joinToken },
+      });
+      bookingIds.push(row.id);
+
+      await startBooking(
+        { ...(await form(31)), email, holdToken: row.joinToken },
+        deps(),
+      );
+
+      const after = await db.booking.findUniqueOrThrow({
+        where: { id: row.id },
+      });
+      expect(after.clientPhone).toBeNull();
+      expect(after.note).toBeNull();
+    });
+
+    it("takes a fresh hold when the old one has expired", async () => {
+      const email = uniqueEmail();
+      const old = await holdAt(32, email);
+      await db.booking.update({
+        where: { id: old.id },
+        data: { holdExpiresAt: new Date(now.getTime() - 60_000) },
+      });
+
+      const again = await startBooking(
+        { ...(await form(32)), email, holdToken: old.joinToken },
+        deps(),
+      );
+
+      expect(again.ok).toBe(true);
+      if (!again.ok) return;
+      expect(again.value.joinToken).not.toBe(old.joinToken);
+      const fresh = await db.booking.findUniqueOrThrow({
+        where: { joinToken: again.value.joinToken },
+      });
+      bookingIds.push(fresh.id);
+      expect(fresh.status).toBe("HELD");
+    });
+
+    it("moves to another time: the old hold is cancelled and the new one created", async () => {
+      const email = uniqueEmail();
+      const old = await holdAt(33, email);
+
+      const moved = await startBooking(
+        { ...(await form(34)), email, holdToken: old.joinToken },
+        deps(),
+      );
+
+      expect(moved.ok).toBe(true);
+      if (!moved.ok) return;
+      expect(moved.value.joinToken).not.toBe(old.joinToken);
+      const fresh = await db.booking.findUniqueOrThrow({
+        where: { joinToken: moved.value.joinToken },
+      });
+      bookingIds.push(fresh.id);
+      const cancelled = await db.booking.findUniqueOrThrow({
+        where: { id: old.id },
+      });
+      expect(cancelled.status).toBe("CANCELLED");
+      expect(cancelled.cancelledBy).toBe("SYSTEM");
+      expect(fresh.status).toBe("HELD");
+    });
+
+    it("ignores a token that is not a known booking", async () => {
+      const result = await startBooking(
+        {
+          ...(await form(35)),
+          holdToken: "00000000-0000-4000-8000-000000000001",
+        },
+        deps(),
+      );
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      const row = await db.booking.findUniqueOrThrow({
+        where: { joinToken: result.value.joinToken },
+      });
+      bookingIds.push(row.id);
+    });
+
+    it("sends a confirmed booking to its status page instead of writing or saying just taken", async () => {
+      const email = uniqueEmail();
+      const paid = await holdAt(36, email);
+      await db.booking.update({
+        where: { id: paid.id },
+        data: { status: "CONFIRMED", holdExpiresAt: null },
+      });
+      const before = await db.booking.count();
+
+      const result = await startBooking(
+        { ...(await form(36)), email, holdToken: paid.joinToken },
+        deps(),
+      );
+
+      expect(result).toEqual({
+        ok: false,
+        error: { kind: "ALREADY_BOOKED", joinToken: paid.joinToken },
+      });
+      expect(await db.booking.count()).toBe(before);
+    });
+
+    it("does not count the visitor's own hold against the one hold per email cap", async () => {
+      const email = uniqueEmail();
+      const first = await holdAt(37, email);
+      const real = {
+        db,
+        limiter: noGuards.limiter,
+        rateKey: "t",
+        now: () => now,
+      };
+
+      const again = await startBooking(
+        { ...(await form(37)), email, holdToken: first.joinToken },
+        real,
+      );
+
+      expect(again).toEqual({
+        ok: true,
+        value: { joinToken: first.joinToken },
+      });
+    });
+  });
+
   describe("abuse guards (spec 0008, AC-8)", () => {
     it("refuses when the limiter says limited, an unavailable limiter, and a missing key, writing nothing", async () => {
       const before = await db.booking.count();

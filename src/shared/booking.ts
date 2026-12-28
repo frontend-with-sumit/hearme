@@ -49,6 +49,10 @@ export type CreateBookingHoldInput = {
   startsAt: Date;
   endsAt: Date;
   holdExpiresAt: Date;
+  /// A `HELD` booking of the same visitor to cancel (`SYSTEM`) in the same
+  /// transaction, before the insert, when they move their hold to another time
+  /// (spec 0008, AC-6). Skipped if it is no longer `HELD`.
+  cancelBookingId?: string;
 };
 
 export type BookingHold = {
@@ -235,12 +239,64 @@ export async function createBookingHold(
     const hold = await db.$transaction(
       async (tx) => {
         const bufferMinutes = await currentBufferMinutes(tx);
+        if (input.cancelBookingId !== undefined) {
+          // First, so an old overlapping hold can never block the new one.
+          await tx.$executeRaw`
+            UPDATE "Booking"
+            SET "status" = 'CANCELLED', "cancelledBy" = 'SYSTEM',
+                "cancelledAt" = now(), "updatedAt" = now()
+            WHERE "id" = ${input.cancelBookingId} AND "status" = 'HELD'
+          `;
+        }
         return insertHold(tx, input, bufferMinutes);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
     return { ok: true, value: hold } as const;
   });
+}
+
+export type UpdateHoldDetailsInput = {
+  bookingId: string;
+  /// The hold must still be for this session and start.
+  sessionTypeId: string;
+  startsAt: Date;
+  now: Date;
+  clientName: Envelope;
+  clientEmail: Envelope;
+  clientPhone?: Envelope;
+  note?: Envelope;
+  emailLookupHmac: string;
+  timeZone: string;
+  consentVersion: string;
+};
+
+/// Rewrites the details of a visitor's own live hold in place (spec 0008, AC-6):
+/// one conditional update that only matches a `HELD`, unexpired booking for the
+/// same session and start. It keeps `holdExpiresAt`, the price snapshot and the
+/// `joinToken`, so a resubmit never extends a hold. Returns whether a row was
+/// updated; false means the hold ended meanwhile and the caller takes a new one.
+export async function updateHoldDetails(
+  input: UpdateHoldDetailsInput,
+  db: PrismaClient = getDb(),
+): Promise<boolean> {
+  const updated = await db.$executeRaw`
+    UPDATE "Booking"
+    SET "clientName" = ${JSON.stringify(input.clientName)}::jsonb,
+        "clientEmail" = ${JSON.stringify(input.clientEmail)}::jsonb,
+        "clientPhone" = ${optionalJson(input.clientPhone)}::jsonb,
+        "note" = ${optionalJson(input.note)}::jsonb,
+        "emailLookupHmac" = ${input.emailLookupHmac},
+        "timeZone" = ${input.timeZone},
+        "consentVersion" = ${input.consentVersion},
+        "updatedAt" = now()
+    WHERE "id" = ${input.bookingId}
+      AND "status" = 'HELD'
+      AND "holdExpiresAt" > ${input.now}::timestamptz
+      AND "sessionTypeId" = ${input.sessionTypeId}
+      AND lower("timeRange") = ${input.startsAt}::timestamptz
+  `;
+  return updated === 1;
 }
 
 export type RescheduleBookingInput = {

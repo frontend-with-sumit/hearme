@@ -12,6 +12,7 @@ const render = (zone: string) =>
   renderToStaticMarkup(
     createElement(TimeZoneLine, {
       sessionId: SESSION,
+      hold: undefined,
       zone,
       label: "India Standard Time (IST)",
     }),

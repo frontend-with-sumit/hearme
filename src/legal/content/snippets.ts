@@ -125,6 +125,8 @@ export const snippets = {
   holdLimitTotalError:
     "A lot of people are booking right now. Please try again in a few minutes.",
   changeDetailsLink: "Change your details",
+  paidBookingHeading: "This booking is already paid for.",
+  paidBookingLink: "See your booking",
   payRetryMessage:
     "We could not start the payment. Your time is still held, so please try again in a moment.",
   payRetryButton: "Try again",

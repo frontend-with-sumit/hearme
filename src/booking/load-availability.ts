@@ -26,6 +26,7 @@ export type LoadedAvailability = {
 };
 
 type BookingRow = {
+  id: string;
   startsAt: Date | string;
   blockedStart: Date | string;
   blockedEnd: Date | string;
@@ -84,7 +85,8 @@ export async function loadAvailability(
   );
   // The ranges are tstzrange columns, which Prisma's query builder cannot read.
   const rows = await db.$queryRaw<BookingRow[]>`
-    SELECT lower("timeRange") AS "startsAt",
+    SELECT "id",
+           lower("timeRange") AS "startsAt",
            lower("blockedRange") AS "blockedStart",
            upper("blockedRange") AS "blockedEnd",
            "status"::text AS "status",
@@ -97,6 +99,7 @@ export async function loadAvailability(
     settings,
     holdLengthMinutes: row?.holdLengthMinutes,
     bookings: rows.map((booking) => ({
+      id: booking.id,
       startsAt: new Date(booking.startsAt),
       blockedStart: new Date(booking.blockedStart),
       blockedEnd: new Date(booking.blockedEnd),

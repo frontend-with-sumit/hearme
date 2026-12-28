@@ -76,6 +76,7 @@ describe("startBookingAction", () => {
       consentAge: false,
       consentTerms: false,
       consentVersionSeen: "",
+      holdToken: "",
     });
   });
 

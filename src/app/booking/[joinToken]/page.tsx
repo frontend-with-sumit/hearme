@@ -5,12 +5,14 @@ import { Suspense } from "react";
 import { CheckoutLauncher } from "@/booking/checkout-launcher";
 import { deriveBookingView } from "@/booking/booking-view";
 import type { BookingView } from "@/booking/booking-view";
+import { bookHref } from "@/booking/step-two-view";
 import { StatusRefresher } from "@/booking/status-refresher";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { CrisisNotice } from "@/legal/crisis-notice";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { snippets } from "@/legal/content/snippets";
 import { getDb } from "@/shared/db";
 import { getEnv } from "@/shared/env";
 
@@ -66,6 +68,7 @@ async function Status({
       calendarSyncStatus: true,
       meetLink: true,
       timeZone: true,
+      sessionTypeId: true,
       payments: {
         select: { razorpayOrderId: true },
         orderBy: { createdAt: "desc" },
@@ -133,6 +136,21 @@ async function Status({
           holdExpiresAt={booking.holdExpiresAt.toISOString()}
           autoOpen={query.pay === "1"}
         />
+      ) : undefined}
+
+      {view.state === "AWAITING_PAYMENT" && range ? (
+        <a
+          href={bookHref({
+            step: "details",
+            session: booking.sessionTypeId,
+            slot: range.startsAt.toISOString(),
+            tz: booking.timeZone,
+            hold: joinToken,
+          })}
+          className="touch-target text-primary hover:text-primary-hover inline-flex min-h-11 items-center self-start underline underline-offset-4"
+        >
+          {snippets.changeDetailsLink}
+        </a>
       ) : undefined}
 
       {view.state === "PROCESSING" ? (

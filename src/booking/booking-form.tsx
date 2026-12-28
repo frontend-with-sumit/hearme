@@ -53,6 +53,7 @@ export function BookingForm({
   timeZone,
   consentVersion,
   sessionTypeId,
+  holdToken,
 }: {
   slotStart: string;
   timeZone: string;
@@ -60,6 +61,8 @@ export function BookingForm({
   /// The session chosen on step 1 (spec 0006); the server reads the length and
   /// price from this row, so only the id goes in the form.
   sessionTypeId: string;
+  /// The visitor's own hold, when they came back to change their details (spec 0008, AC-6).
+  holdToken: string | undefined;
 }) {
   const [state, formAction, pending] = useActionState(
     startBookingAction,
@@ -76,6 +79,7 @@ export function BookingForm({
     step: "time",
     session: sessionTypeId,
     tz: timeZone,
+    ...(holdToken ? { hold: holdToken } : {}),
   }).toString()}`;
   const timeGone =
     state?.message === snippets.slotTakenError || errors.slotStart;
@@ -147,6 +151,9 @@ export function BookingForm({
           maxLength={254}
         />
       </Field>
+      {holdToken ? (
+        <input type="hidden" name="holdToken" value={holdToken} />
+      ) : undefined}
       <input
         type="hidden"
         name="consentVersion"

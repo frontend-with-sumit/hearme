@@ -17,7 +17,10 @@ import {
   TIME_FORM_ID,
 } from "@/booking/date-picker";
 import { dateInZone, dayHeading, timeLabel } from "@/booking/calendar-view";
+import { withoutBooking } from "@/booking/availability";
 import { loadPageAvailability } from "@/booking/load-availability";
+import { loadHoldState, ownHoldIdFor } from "@/booking/own-hold";
+import { parseStepTwoParams } from "@/booking/step-two-params";
 import {
   bookHref,
   resolveStepView,
@@ -93,22 +96,39 @@ async function resolveScreen(searchParams: Promise<SearchParams>) {
   const params = await searchParams;
   const view = resolveBookView(params, sessions);
   if (view.kind !== "time" && view.kind !== "details") {
-    return { sessions, view, step: undefined };
+    return {
+      sessions,
+      view,
+      step: undefined,
+      hold: undefined,
+      paidJoinToken: undefined,
+    };
   }
   const longest = Math.max(...sessions.map((s) => s.durationMinutes));
   const loaded = await loadPageAvailability(longest);
+  // The visitor's own hold never makes their own time look taken (spec 0008, AC-5).
+  const parsedParams = parseStepTwoParams(params);
+  const hold = parsedParams.hold;
+  const holdState = hold
+    ? await loadHoldState(hold, loaded.now.getTime())
+    : undefined;
   const step = resolveStepView({
     params,
     step: view.kind,
     durationMinutes: view.session.durationMinutes,
     now: loaded.now,
     settings: loaded.settings.ok ? loaded.settings.value : undefined,
-    bookings: loaded.bookings,
+    bookings: withoutBooking(
+      loaded.bookings,
+      ownHoldIdFor(holdState, view.session.id, parsedParams.slot),
+    ),
   });
   return {
     sessions,
     view,
     step,
+    hold,
+    paidJoinToken: holdState?.kind === "PAID" ? holdState.joinToken : undefined,
     settingsError: loaded.settings.ok ? undefined : loaded.settings.error,
   };
 }
@@ -280,9 +300,11 @@ const whenText = (slot: Date, zone: string): string =>
 function StepThree({
   step,
   sessionId,
+  hold,
 }: {
   step: Extract<StepView, { kind: "details" }>;
   sessionId: string;
+  hold: string | undefined;
 }) {
   const slot = step.slot.toISOString();
   return (
@@ -293,6 +315,7 @@ function StepThree({
         session: sessionId,
         tz: step.zone,
         slot,
+        hold,
       })}
     >
       <div className="flex flex-col gap-6 px-5 pb-10">
@@ -319,6 +342,7 @@ function StepThree({
           timeZone={step.zone}
           consentVersion={CONSENT_VERSION}
           sessionTypeId={sessionId}
+          holdToken={hold}
         />
       </div>
     </BookingShell>
@@ -331,7 +355,7 @@ async function BookContent({
   searchParams: Promise<SearchParams>;
 }) {
   await connection();
-  const { sessions, view, step, settingsError } =
+  const { sessions, view, step, settingsError, hold, paidJoinToken } =
     await resolveScreen(searchParams);
 
   if (view.kind === "closed") {
@@ -357,7 +381,24 @@ async function BookContent({
       );
     }
     if (step.kind === "details") {
-      return <StepThree step={step} sessionId={session.id} />;
+      // A hold that was paid or confirmed meanwhile is not editable: show its
+      // status page link instead of a form (spec 0008, AC-6).
+      if (paidJoinToken) {
+        return (
+          <div className={centred}>
+            <h1 className="text-heading-1 font-serif">
+              {snippets.paidBookingHeading}
+            </h1>
+            <Button asChild size="lg">
+              <a href={`/booking/${paidJoinToken}`}>
+                {snippets.paidBookingLink}
+              </a>
+            </Button>
+            <CrisisNotice />
+          </div>
+        );
+      }
+      return <StepThree step={step} sessionId={session.id} hold={hold} />;
     }
     return (
       <BookingShell step={2} backHref={`/book?session=${session.id}`}>
@@ -367,6 +408,7 @@ async function BookContent({
           durationMinutes={session.durationMinutes}
           headline={snippets.stepTwoHeading}
           crisis={<CrisisNotice />}
+          hold={hold}
         />
         <NoChoiceGuard
           formId={TIME_FORM_ID}
