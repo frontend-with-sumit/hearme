@@ -6,6 +6,7 @@ import { createBookingHold } from "../shared/booking";
 import { encryptField, hmacEmail } from "../shared/encryption";
 import { log } from "../shared/logger";
 import type { Result } from "../shared/result";
+import { detailsFields } from "./details-input";
 import { isOpenStart } from "./availability";
 import { loadAvailability } from "./load-availability";
 import { IST_ZONE, canonicalTimeZone } from "./time-zone";
@@ -22,6 +23,9 @@ export type StartBookingInput = {
   slotStart: string;
   preferredName: string;
   email: string;
+  /// Optional: empty means nothing is stored (spec 0008, AC-2).
+  phone?: string;
+  note?: string;
   timeZone: string;
   /// True only when the visitor ticked the "18 or over, accept the terms" box.
   consentAccepted: boolean;
@@ -46,16 +50,7 @@ const SESSION_ERROR = snippets.sessionUnavailableError;
 const inputSchema = z.object({
   sessionTypeId: z.uuid({ message: SESSION_ERROR }),
   slotStart: z.iso.datetime({ message: "Choose a time" }),
-  preferredName: z
-    .string()
-    .trim()
-    .min(1, "Enter the name you would like to be called")
-    .max(80, "Use 80 characters or fewer"),
-  email: z
-    .string()
-    .trim()
-    .max(254, "Use 254 characters or fewer")
-    .pipe(z.email("Enter a valid email address")),
+  ...detailsFields,
   // A bad zone falls back to IST instead of blocking the booking.
   timeZone: z
     .string()
@@ -168,6 +163,14 @@ export async function startBooking(
       clientName: encryptField(input.preferredName, bookingId, "clientName"),
       clientEmail: encryptField(input.email, bookingId, "clientEmail"),
       emailLookupHmac: hmacEmail(input.email),
+      clientPhone:
+        input.phone === undefined
+          ? undefined
+          : encryptField(input.phone, bookingId, "clientPhone"),
+      note:
+        input.note === undefined
+          ? undefined
+          : encryptField(input.note, bookingId, "note"),
       sessionTypeId: sessionType.id,
       cancellationPolicyId: policy.id,
       priceInPaise: sessionType.priceInPaise,

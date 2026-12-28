@@ -62,6 +62,8 @@ describe("startBookingAction", () => {
       slotStart: "2030-01-01T04:30:00.000Z",
       preferredName: "Asha",
       email: "",
+      phone: "",
+      note: "",
       timeZone: "",
       consentAccepted: false,
       consentVersionSeen: "",

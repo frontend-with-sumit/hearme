@@ -2,6 +2,8 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaClient } from "../generated/prisma/client";
 import { CONSENT_VERSION, snippets } from "../legal/content";
+import { decryptField } from "../shared/encryption";
+import type { Envelope } from "../shared/encryption";
 import { ensureCancellationPolicy } from "../legal/policy";
 import { ensureOpenHours, openStart } from "./availability-test-support";
 import { ensureSessionTypes } from "./session-types";
@@ -99,6 +101,61 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     // No plaintext name or email in the row (AC-3).
     expect(JSON.stringify(booking)).not.toMatch(/Asha|asha@example/);
     expect(booking.payments).toEqual([]);
+  });
+
+  it("stores a cleaned phone and a note encrypted, and nothing when they are empty (spec 0008, AC-2, AC-4)", async () => {
+    const given = await startBooking(
+      {
+        ...(await form(10)),
+        phone: "+91 98765-43210",
+        note: "Hello \u{1F600}\r\nthere",
+      },
+      deps(),
+    );
+    const empty = await startBooking(
+      { ...(await form(11)), phone: "  ", note: "" },
+      deps(),
+    );
+    if (!given.ok || !empty.ok) throw new Error("hold failed");
+    const withValues = await db.booking.findUniqueOrThrow({
+      where: { joinToken: given.value.joinToken },
+    });
+    const without = await db.booking.findUniqueOrThrow({
+      where: { joinToken: empty.value.joinToken },
+    });
+    bookingIds.push(withValues.id, without.id);
+
+    expect(
+      decryptField(
+        withValues.clientPhone as Envelope,
+        withValues.id,
+        "clientPhone",
+      ),
+    ).toBe("+919876543210");
+    expect(
+      decryptField(withValues.note as Envelope, withValues.id, "note"),
+    ).toBe("Hello \u{1F600}\nthere");
+    expect(JSON.stringify(withValues)).not.toMatch(/9876|Hello/);
+    expect(without.clientPhone).toBeNull();
+    expect(without.note).toBeNull();
+  });
+
+  it("rejects a bad phone and a 281 character note, writing nothing (spec 0008, AC-2)", async () => {
+    const before = await db.booking.count();
+
+    const result = await startBooking(
+      { ...(await form(12)), phone: "12", note: "x".repeat(281) },
+      deps(),
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        kind: "INVALID_INPUT",
+        fieldErrors: { phone: expect.any(String), note: expect.any(String) },
+      },
+    });
+    expect(await db.booking.count()).toBe(before);
   });
 
   it("rejects a second attempt at a held slot as SLOT_TAKEN, writing no extra row", async () => {

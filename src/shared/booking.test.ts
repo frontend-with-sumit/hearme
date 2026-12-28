@@ -198,12 +198,28 @@ describe("createBookingHold", () => {
     expect(result.ok && result.value.id).toBe(INPUT.id);
     const insertCall = executeRaw.mock.calls.at(-1) ?? [];
     expect((insertCall[0] as string[]).join("?")).toMatch(
-      /"clientName", "clientEmail", "emailLookupHmac"/,
+      /"clientName", "clientEmail", "clientPhone", "note", "emailLookupHmac"/,
     );
     const values = sqlValues(insertCall);
     expect(values).toContain(INPUT.id);
     expect(values).toContain(JSON.stringify(ENVELOPE));
     expect(values).toContain("hmac-value");
+  });
+
+  it("writes the phone and note envelopes when given, and SQL NULL when not (spec 0008, AC-2)", async () => {
+    const { db, executeRaw } = fakeDb([async () => undefined]);
+    const phone = { ...ENVELOPE, ciphertext: "phone" };
+    const note = { ...ENVELOPE, ciphertext: "note" };
+
+    await createBookingHold({ ...INPUT, clientPhone: phone, note }, db);
+    const given = sqlValues(executeRaw.mock.calls.at(-1) ?? []);
+    expect(given).toContain(JSON.stringify(phone));
+    expect(given).toContain(JSON.stringify(note));
+
+    await createBookingHold(INPUT, db);
+    const empty = sqlValues(executeRaw.mock.calls.at(-1) ?? []);
+    expect(empty).not.toContain(JSON.stringify(phone));
+    expect(empty).toContain(null);
   });
 
   it("splits the buffer across both sides, so the gap between bookings is bufferMinutes", async () => {

@@ -26,6 +26,8 @@ export async function startBookingAction(
       slotStart: text(formData, "slotStart"),
       preferredName: text(formData, "preferredName"),
       email: text(formData, "email"),
+      phone: text(formData, "phone"),
+      note: text(formData, "note"),
       timeZone: text(formData, "timeZone"),
       // A ticked checkbox posts "on"; an unticked one posts nothing at all.
       consentAccepted: formData.get("consent") === "on",
