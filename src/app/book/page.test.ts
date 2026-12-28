@@ -224,7 +224,7 @@ describe("/book steps 2 and 3", () => {
     expect(html).toContain(">12:00 PM<");
   });
 
-  it("goes to the placeholder step 3 for a valid open time, with the time and zone fixed (AC-7)", async () => {
+  it("goes to step 3 for a valid open time, with the time and zone fixed (AC-7)", async () => {
     const slot = "2026-12-22T04:30:00.000Z"; // Tuesday 10:00 IST
 
     const html = await renderBook(
@@ -235,7 +235,7 @@ describe("/book steps 2 and 3", () => {
     expect(html).toContain("3/4");
     expect(html).toContain(`name="slotStart" value="${slot}"`);
     expect(html).toContain('name="timeZone" value="Asia/Kolkata"');
-    expect(html).toContain("Tuesday, 22 December");
+    expect(html).toContain("Tue 22 Dec · 10:00–11:00 AM IST · 60 min");
     expect(html).not.toContain('name="slot"');
     expect(html).toContain(
       `href="/book?step=time&amp;session=${SIXTY}&amp;tz=Asia%2FKolkata&amp;slot=2026-12-22T04%3A30%3A00.000Z"`,

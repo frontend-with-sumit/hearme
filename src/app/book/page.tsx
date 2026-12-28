@@ -16,19 +16,13 @@ import {
   TIME_FIELDSET_ID,
   TIME_FORM_ID,
 } from "@/booking/date-picker";
-import { dateInZone, dayHeading, timeLabel } from "@/booking/calendar-view";
 import { withoutBooking } from "@/booking/availability";
 import { loadPageAvailability } from "@/booking/load-availability";
 import { loadHoldState, ownHoldIdFor } from "@/booking/own-hold";
 import { parseStepTwoParams } from "@/booking/step-two-params";
-import {
-  bookHref,
-  resolveStepView,
-  type StepView,
-} from "@/booking/step-two-view";
-import { IST_ZONE } from "@/booking/time-zone";
+import { resolveStepView } from "@/booking/step-two-view";
+import { StepThree } from "@/booking/step-three";
 import { ZoneDetect } from "@/booking/zone-detect";
-import { BookingForm } from "@/booking/booking-form";
 import { BookingShell } from "@/booking/booking-shell";
 import { fillTokens } from "@/booking/fill-tokens";
 import { NoChoiceGuard } from "@/booking/no-choice-guard";
@@ -293,62 +287,6 @@ function CalmMessage({ children }: { children: string }) {
   );
 }
 
-/// "Thursday, 8 October · 4:30 PM" for an instant in a zone.
-const whenText = (slot: Date, zone: string): string =>
-  `${dayHeading(dateInZone(slot, zone))} · ${timeLabel(slot, zone, false)}`;
-
-function StepThree({
-  step,
-  sessionId,
-  hold,
-}: {
-  step: Extract<StepView, { kind: "details" }>;
-  sessionId: string;
-  hold: string | undefined;
-}) {
-  const slot = step.slot.toISOString();
-  return (
-    <BookingShell
-      step={3}
-      backHref={bookHref({
-        step: "time",
-        session: sessionId,
-        tz: step.zone,
-        slot,
-        hold,
-      })}
-    >
-      <div className="flex flex-col gap-6 px-5 pb-10">
-        <h1 className="text-heading-1 font-serif">
-          {snippets.detailsStepHeading}
-        </h1>
-        <CrisisNotice />
-        <section
-          aria-labelledby="chosen-time"
-          className="bg-card rounded-card flex flex-col gap-1 p-[18px]"
-        >
-          <h2 id="chosen-time" className="text-eyebrow text-primary uppercase">
-            {snippets.chosenTimeLabel}
-          </h2>
-          <p className="font-semibold">{whenText(step.slot, step.zone)}</p>
-          <p className="text-muted-foreground text-body-small">
-            {fillTokens(snippets.chosenTimeInIst, {
-              time: whenText(step.slot, IST_ZONE),
-            })}
-          </p>
-        </section>
-        <BookingForm
-          slotStart={slot}
-          timeZone={step.zone}
-          consentVersion={CONSENT_VERSION}
-          sessionTypeId={sessionId}
-          holdToken={hold}
-        />
-      </div>
-    </BookingShell>
-  );
-}
-
 async function BookContent({
   searchParams,
 }: {
@@ -398,7 +336,14 @@ async function BookContent({
           </div>
         );
       }
-      return <StepThree step={step} sessionId={session.id} hold={hold} />;
+      return (
+        <StepThree
+          step={step}
+          session={session}
+          hold={hold}
+          consentVersion={CONSENT_VERSION}
+        />
+      );
     }
     return (
       <BookingShell step={2} backHref={`/book?session=${session.id}`}>

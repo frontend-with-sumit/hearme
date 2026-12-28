@@ -184,8 +184,6 @@ export const snippets = {
   slotGoneAlert: "That time is no longer available. Please choose another.",
   noTimesOpen:
     "No times are open in the next {days} days. Please check back soon.",
-  chosenTimeLabel: "Your time",
-  chosenTimeInIst: "{time} in India (IST)",
   changeTimeLink: "Change time",
 
   /// The legal pages (AC-2).

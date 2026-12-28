@@ -11,12 +11,24 @@ import { getPaymentProvider } from "../shared/payments/razorpay";
 import { startBooking } from "./start-booking";
 import { startPayment } from "./start-payment";
 import type { PaymentOrderView, StartPaymentError } from "./start-payment";
-import type { BookingFormState } from "./booking-form-state";
+import type { BookingFormState, FormValues } from "./booking-form-state";
 
 const text = (formData: FormData, name: string): string => {
   const value = formData.get(name);
   return typeof value === "string" ? value : "";
 };
+
+/// What the visitor typed, sent back with an error so the form shows it again
+/// (spec 0008, AC-9). It lives only in that one response: never in the address,
+/// a log or a cache.
+const typedValues = (formData: FormData): FormValues => ({
+  preferredName: text(formData, "preferredName"),
+  email: text(formData, "email"),
+  phone: text(formData, "phone"),
+  note: text(formData, "note"),
+  consentAge: formData.get("consentAge") === "on",
+  consentTerms: formData.get("consentTerms") === "on",
+});
 
 /// The /book form's server action (spec 0004, AC-1): on success redirects to the
 /// booking status page, otherwise returns the errors to show beside the form.
@@ -49,24 +61,26 @@ export async function startBookingAction(
   if (result.ok) {
     redirect(`/booking/${result.value.joinToken}?pay=1`);
   }
+  const values = typedValues(formData);
   switch (result.error.kind) {
     case "ALREADY_BOOKED":
       // Paid or confirmed meanwhile: never "just taken", show its status.
       redirect(`/booking/${result.error.joinToken}`);
     case "INVALID_INPUT":
-      return { fieldErrors: result.error.fieldErrors };
+      return { fieldErrors: result.error.fieldErrors, values };
     case "SLOT_TAKEN":
-      return { message: snippets.slotTakenError };
+      return { message: snippets.slotTakenError, values };
     case "NOT_OPEN":
-      return { message: snippets.bookingClosed };
+      return { message: snippets.bookingClosed, values };
     case "RATE_LIMITED":
-      return { message: snippets.rateLimitedError };
+      return { message: snippets.rateLimitedError, values };
     case "HOLD_LIMIT":
       return {
         message:
           result.error.cap === "EMAIL"
             ? snippets.holdLimitEmailError
             : snippets.holdLimitTotalError,
+        values,
       };
   }
 }

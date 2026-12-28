@@ -118,15 +118,15 @@ describe("startBookingAction", () => {
       return startBookingAction(undefined, formWith({}));
     };
 
-    expect(await run({ kind: "RATE_LIMITED" })).toEqual({
+    expect(await run({ kind: "RATE_LIMITED" })).toMatchObject({
       message:
         "We're getting a lot of requests. Please wait a few minutes and try again.",
     });
-    expect(await run({ kind: "HOLD_LIMIT", cap: "EMAIL" })).toEqual({
+    expect(await run({ kind: "HOLD_LIMIT", cap: "EMAIL" })).toMatchObject({
       message:
         "You already have a time on hold. Please finish that booking, or try again in a few minutes.",
     });
-    expect(await run({ kind: "HOLD_LIMIT", cap: "TOTAL" })).toEqual({
+    expect(await run({ kind: "HOLD_LIMIT", cap: "TOTAL" })).toMatchObject({
       message:
         "A lot of people are booking right now. Please try again in a few minutes.",
     });
@@ -152,10 +152,37 @@ describe("startBookingAction", () => {
       },
     });
 
-    expect(await startBookingAction(undefined, formWith({}))).toEqual({
+    expect(await startBookingAction(undefined, formWith({}))).toMatchObject({
       fieldErrors: { email: "Enter a valid email address" },
     });
     expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("sends back what the visitor typed with an error, so nothing is retyped (spec 0008, AC-9)", async () => {
+    startBooking.mockResolvedValue({
+      ok: false,
+      error: { kind: "INVALID_INPUT", fieldErrors: { phone: "bad" } },
+    });
+
+    const state = await startBookingAction(
+      undefined,
+      formWith({
+        preferredName: "Asha",
+        email: "a@b.co",
+        phone: "12",
+        note: "hello",
+        consentAge: "on",
+      }),
+    );
+
+    expect(state?.values).toEqual({
+      preferredName: "Asha",
+      email: "a@b.co",
+      phone: "12",
+      note: "hello",
+      consentAge: true,
+      consentTerms: false,
+    });
   });
 
   it("tells the visitor the time was just taken", async () => {
@@ -164,7 +191,7 @@ describe("startBookingAction", () => {
       error: { kind: "SLOT_TAKEN" },
     });
 
-    expect(await startBookingAction(undefined, formWith({}))).toEqual({
+    expect(await startBookingAction(undefined, formWith({}))).toMatchObject({
       message: "That time was just taken. Please choose another.",
     });
   });
@@ -175,7 +202,7 @@ describe("startBookingAction", () => {
       error: { kind: "NOT_OPEN" },
     });
 
-    expect(await startBookingAction(undefined, formWith({}))).toEqual({
+    expect(await startBookingAction(undefined, formWith({}))).toMatchObject({
       message: "Booking is not open right now. Please check back soon.",
     });
     expect(redirect).not.toHaveBeenCalled();
