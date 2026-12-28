@@ -3,8 +3,10 @@
 import { config } from "dotenv";
 import { defineConfig } from "prisma/config";
 
-// Next.js convention: .env.local (gitignored, Neon-managed) wins over .env.
-config({ path: ".env.local" });
+// Next.js convention, one gitignored file per environment: NODE_ENV picks
+// .env.development.local (default, local dev) or .env.production.local, so a
+// Prisma command never reads the other environment's database by accident.
+config({ path: `.env.${process.env["NODE_ENV"] ?? "development"}.local` });
 config();
 
 export default defineConfig({

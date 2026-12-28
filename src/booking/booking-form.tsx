@@ -1,0 +1,172 @@
+"use client";
+
+import { startTransition, useActionState, useState } from "react";
+
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { snippets } from "@/legal/content/snippets";
+
+import { startBookingAction } from "./actions";
+
+const linkClass =
+  "touch-target text-primary hover:text-primary-hover inline-flex min-h-11 items-center underline underline-offset-4";
+
+/// The placeholder step 3 form (spec 0004, AC-1; spec 0007, AC-7): give a name
+/// and email and accept the terms (spec 0005, AC-5). The time was chosen on step
+/// 2 and arrives fixed as `slotStart` (a UTC instant) with the validated
+/// `timeZone`; the browser guesses nothing. `consentVersion` comes from the
+/// server page so the browser never imports the legal documents. Items 11 and 12
+/// replace this form.
+export function BookingForm({
+  slotStart,
+  timeZone,
+  consentVersion,
+  sessionTypeId,
+}: {
+  slotStart: string;
+  timeZone: string;
+  consentVersion: string;
+  /// The session chosen on step 1 (spec 0006); the server reads the length and
+  /// price from this row, so only the id goes in the form.
+  sessionTypeId: string;
+}) {
+  const [state, formAction, pending] = useActionState(
+    startBookingAction,
+    undefined,
+  );
+  // Controlled, so a failed submit (a taken slot, say) does not untick the box.
+  const [consent, setConsent] = useState(false);
+
+  const errors = state?.fieldErrors ?? {};
+  // Back to step 2 for the same session and zone, built from this form's own
+  // hidden fields (spec 0007, AC-8).
+  const chooseTimeHref = `/book?${new URLSearchParams({
+    step: "time",
+    session: sessionTypeId,
+    tz: timeZone,
+  }).toString()}`;
+  const timeGone =
+    state?.message === snippets.slotTakenError || errors.slotStart;
+
+  return (
+    <form
+      // Not `action={formAction}`: React 19 resets the form after every action,
+      // and the checkbox (Radix) unticks itself on that reset, as do the name,
+      // email and chosen time. Submitting through a transition runs the same
+      // action without the reset, so a visitor who forgot the box does not
+      // retype everything (spec 0005, AC-5).
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        startTransition(() => formAction(data));
+      }}
+      className="flex w-full flex-col gap-6"
+    >
+      {state?.message ? (
+        <Alert tone="danger">
+          <p>{state.message}</p>
+          {timeGone ? (
+            <a href={chooseTimeHref} className={linkClass}>
+              {snippets.changeTimeLink}
+            </a>
+          ) : undefined}
+        </Alert>
+      ) : undefined}
+      {errors.session ? (
+        <Alert tone="danger">
+          <p>{errors.session}</p>
+          <a href="/book" className={linkClass}>
+            {snippets.chooseAgainLink}
+          </a>
+        </Alert>
+      ) : undefined}
+      <input
+        type="hidden"
+        name="sessionTypeId"
+        value={sessionTypeId}
+        readOnly
+      />
+
+      <input type="hidden" name="slotStart" value={slotStart} readOnly />
+      <input type="hidden" name="timeZone" value={timeZone} readOnly />
+      {errors.slotStart ? (
+        <Alert tone="danger">
+          <p>{errors.slotStart}</p>
+          <a href={chooseTimeHref} className={linkClass}>
+            {snippets.changeTimeLink}
+          </a>
+        </Alert>
+      ) : undefined}
+
+      <Field label="Preferred name" error={errors.preferredName}>
+        <Input
+          name="preferredName"
+          autoComplete="given-name"
+          required
+          maxLength={80}
+        />
+      </Field>
+      <Field label="Email" error={errors.email}>
+        <Input
+          name="email"
+          type="email"
+          autoComplete="email"
+          required
+          maxLength={254}
+        />
+      </Field>
+      <input
+        type="hidden"
+        name="consentVersion"
+        value={consentVersion}
+        readOnly
+      />
+
+      <div className="flex flex-col gap-1">
+        <Checkbox
+          name="consent"
+          checked={consent}
+          onCheckedChange={(checked) => setConsent(checked === true)}
+          label={snippets.consentLabel}
+          invalid={Boolean(errors.consent)}
+          aria-describedby={errors.consent ? "consent-error" : undefined}
+        />
+        {errors.consent ? (
+          <p
+            id="consent-error"
+            role="alert"
+            className="text-helper text-destructive"
+          >
+            {errors.consent}
+          </p>
+        ) : undefined}
+        <p className="text-helper text-muted-foreground flex flex-wrap items-center gap-x-4">
+          <span>{snippets.consentReadIntro}</span>
+          <a
+            href="/terms"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={linkClass}
+          >
+            {snippets.consentTermsLink} {snippets.opensInNewTab}
+          </a>
+          <a
+            href="/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={linkClass}
+          >
+            {snippets.consentPrivacyLink} {snippets.opensInNewTab}
+          </a>
+        </p>
+      </div>
+
+      <Button type="submit" size="lg" loading={pending}>
+        Continue to payment
+      </Button>
+    </form>
+  );
+}

@@ -22,6 +22,21 @@ const baseSchema = z.object({
     .string()
     .min(1)
     .transform((v) => v.toLowerCase()),
+  // Spec 0004 (core booking thread): the four providers the first real booking needs.
+  RAZORPAY_KEY_ID: z.string().min(1),
+  RAZORPAY_KEY_SECRET: z.string().min(1),
+  RAZORPAY_WEBHOOK_SECRET: z.string().min(1),
+  GOOGLE_CLIENT_ID: z.string().min(1),
+  GOOGLE_CLIENT_SECRET: z.string().min(1),
+  INNGEST_EVENT_KEY: z.string().min(1),
+  INNGEST_SIGNING_KEY: z.string().min(1),
+  RESEND_API_KEY: z.string().min(1),
+  RESEND_FROM_EMAIL: z.string().min(1),
+  // Absolute origin used in email links, with no trailing slash.
+  APP_BASE_URL: z.url().transform((v) => v.replace(/\/+$/, "")),
+  // Preview and CI only, so they are optional everywhere else.
+  VERCEL_AUTOMATION_BYPASS_SECRET: z.string().min(1).optional(),
+  E2E_EMAIL_RECIPIENT: z.string().min(1).optional(),
 });
 
 const KEY_LENGTH_BYTES = 32;
@@ -74,6 +89,18 @@ function parseEnv(env: NodeJS.ProcessEnv) {
     directUrl: base.DIRECT_URL,
     currentKekVersion: base.CURRENT_KEK_VERSION,
     currentHmacKeyVersion: base.CURRENT_HMAC_KEY_VERSION,
+    razorpayKeyId: base.RAZORPAY_KEY_ID,
+    razorpayKeySecret: base.RAZORPAY_KEY_SECRET,
+    razorpayWebhookSecret: base.RAZORPAY_WEBHOOK_SECRET,
+    googleClientId: base.GOOGLE_CLIENT_ID,
+    googleClientSecret: base.GOOGLE_CLIENT_SECRET,
+    inngestEventKey: base.INNGEST_EVENT_KEY,
+    inngestSigningKey: base.INNGEST_SIGNING_KEY,
+    resendApiKey: base.RESEND_API_KEY,
+    resendFromEmail: base.RESEND_FROM_EMAIL,
+    appBaseUrl: base.APP_BASE_URL,
+    vercelAutomationBypassSecret: base.VERCEL_AUTOMATION_BYPASS_SECRET,
+    e2eEmailRecipient: base.E2E_EMAIL_RECIPIENT,
     kekKeyring,
     hmacKeyring,
   };

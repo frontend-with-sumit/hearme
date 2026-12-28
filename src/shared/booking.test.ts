@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../generated/prisma/client";
-import { createBookingHold, rescheduleBooking } from "./booking";
+import {
+  blockedRangeFor,
+  createBookingHold,
+  rescheduleBooking,
+} from "./booking";
 import type { CreateBookingHoldInput, RescheduleBookingInput } from "./booking";
 
 /// Unit tests for the booking creation/reschedule transaction (spec 0002,
@@ -14,7 +18,20 @@ function pgError(code: string): Error & { code: string } {
   return Object.assign(new Error(`pg error ${code}`), { code });
 }
 
+const ENVELOPE = {
+  v: 1,
+  kekVersion: "v1",
+  wrappedDek: "d",
+  iv: "i",
+  authTag: "t",
+  ciphertext: "c",
+};
+
 const INPUT: CreateBookingHoldInput = {
+  id: "booking-fixed-id",
+  clientName: ENVELOPE,
+  clientEmail: ENVELOPE,
+  emailLookupHmac: "hmac-value",
   sessionTypeId: "session-type-1",
   cancellationPolicyId: "policy-1",
   priceInPaise: 150000,
@@ -151,9 +168,42 @@ describe("createBookingHold", () => {
 
     await createBookingHold(INPUT, db);
 
-    expect(sqlValues(executeRaw.mock.calls[0] ?? [])).toContain(
+    // calls[0] is the stale hold expiry, the last call is the insert.
+    expect(sqlValues(executeRaw.mock.calls.at(-1) ?? [])).toContain(
       INPUT.holdExpiresAt,
     );
+  });
+
+  it("expires stale overlapping holds before the insert, in the same transaction", async () => {
+    const { db, transaction, executeRaw } = fakeDb([async () => undefined]);
+
+    await createBookingHold(INPUT, db);
+
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(executeRaw).toHaveBeenCalledTimes(2);
+    const [expiry, insert] = executeRaw.mock.calls.map((call) =>
+      (call[0] as string[]).join("?"),
+    );
+    expect(expiry).toMatch(/UPDATE "Booking"/);
+    expect(expiry).toMatch(/'EXPIRED'/);
+    expect(expiry).toMatch(/"holdExpiresAt" < now\(\)/);
+    expect(insert).toMatch(/INSERT INTO "Booking"/);
+  });
+
+  it("uses the caller's booking id and writes the encrypted contact fields in the one insert", async () => {
+    const { db, executeRaw } = fakeDb([async () => undefined]);
+
+    const result = await createBookingHold(INPUT, db);
+
+    expect(result.ok && result.value.id).toBe(INPUT.id);
+    const insertCall = executeRaw.mock.calls.at(-1) ?? [];
+    expect((insertCall[0] as string[]).join("?")).toMatch(
+      /"clientName", "clientEmail", "emailLookupHmac"/,
+    );
+    const values = sqlValues(insertCall);
+    expect(values).toContain(INPUT.id);
+    expect(values).toContain(JSON.stringify(ENVELOPE));
+    expect(values).toContain("hmac-value");
   });
 
   it("splits the buffer across both sides, so the gap between bookings is bufferMinutes", async () => {
@@ -164,7 +214,7 @@ describe("createBookingHold", () => {
 
     await createBookingHold(INPUT, db);
 
-    const values = sqlValues(executeRaw.mock.calls[0] ?? []);
+    const values = sqlValues(executeRaw.mock.calls.at(-1) ?? []);
     expect(values).toContainEqual(new Date("2027-01-01T09:50:00.000Z"));
     expect(values).toContainEqual(new Date("2027-01-01T10:40:00.000Z"));
   });
@@ -310,5 +360,30 @@ describe("rescheduleBooking", () => {
       ok: false,
       error: { kind: "NOT_RESCHEDULABLE" },
     });
+  });
+});
+
+/// The padding rule is exported so the availability function and the hold use
+/// the same one (spec 0007, AC-2).
+describe("blockedRangeFor", () => {
+  const start = new Date("2027-01-01T10:00:00.000Z");
+  const end = new Date("2027-01-01T11:00:00.000Z");
+
+  it("pads each side by half the buffer", () => {
+    const { blockedStart, blockedEnd } = blockedRangeFor(start, end, 15);
+    expect(blockedStart.toISOString()).toBe("2027-01-01T09:52:30.000Z");
+    expect(blockedEnd.toISOString()).toBe("2027-01-01T11:07:30.000Z");
+  });
+
+  it("does not pad with a zero buffer", () => {
+    const { blockedStart, blockedEnd } = blockedRangeFor(start, end, 0);
+    expect(blockedStart).toEqual(start);
+    expect(blockedEnd).toEqual(end);
+  });
+
+  it("leaves the inputs unchanged", () => {
+    blockedRangeFor(start, end, 30);
+    expect(start.toISOString()).toBe("2027-01-01T10:00:00.000Z");
+    expect(end.toISOString()).toBe("2027-01-01T11:00:00.000Z");
   });
 });

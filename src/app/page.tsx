@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { Button } from "@/components/ui/button";
 import { ThemeControl } from "@/components/ui/theme-control";
 
@@ -13,7 +15,9 @@ export default function Home() {
         The design system is in place. Pages arrive with the features that need
         them.
       </p>
-      <Button size="lg">Book a session</Button>
+      <Button size="lg" asChild>
+        <Link href="/book">Book a session</Link>
+      </Button>
       <ThemeControl />
     </div>
   );

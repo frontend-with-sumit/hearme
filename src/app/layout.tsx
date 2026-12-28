@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import { ThemeProvider } from "@/components/theme-provider";
 import { SkipLink } from "@/components/ui/skip-link";
+import { LegalFooter } from "@/legal/legal-footer";
 
 import { figtree, newsreader } from "./fonts";
 import "./globals.css";
@@ -28,6 +29,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           >
             {children}
           </main>
+          <LegalFooter />
         </ThemeProvider>
       </body>
     </html>
