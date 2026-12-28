@@ -9,6 +9,7 @@ import { calendarStep, emailStep } from "./confirm-flow";
 import type { ConfirmDeps } from "./confirm-flow";
 import { ensureOpenHours, openStart } from "./availability-test-support";
 import { ensureSessionTypes } from "./session-types";
+import { noGuards, uniqueEmail } from "./start-booking-test-support";
 import { startBooking } from "./start-booking";
 
 /// Real Postgres tests for the booking/confirmed steps with stubbed adapters
@@ -67,13 +68,13 @@ describe.skipIf(!url)("booking/confirmed steps on real Postgres", () => {
         sessionTypeId: sessionTypeId30,
         slotStart: (await openStart(db, now, 30, 0)).toISOString(),
         preferredName: "Asha Verma",
-        email: "asha@example.com",
+        email: uniqueEmail(),
         timeZone: "Asia/Kolkata",
         consentAge: true,
         consentTerms: true,
         consentVersionSeen: CONSENT_VERSION,
       },
-      { db, now: () => now },
+      { db, ...noGuards, now: () => now },
     );
     if (!started.ok) throw new Error("hold failed");
     const booking = await db.booking.update({

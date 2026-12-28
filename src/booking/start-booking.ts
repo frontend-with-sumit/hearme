@@ -5,8 +5,11 @@ import { CONSENT_VERSION, snippets } from "../legal/content";
 import { createBookingHold } from "../shared/booking";
 import { encryptField, hmacEmail } from "../shared/encryption";
 import { log } from "../shared/logger";
+import type { RateLimiter } from "../shared/rate-limit/rate-limiter";
 import type { Result } from "../shared/result";
 import { detailsFields } from "./details-input";
+import { holdLimitHit } from "./hold-limits";
+import type { HoldCaps, HoldLimit } from "./hold-limits";
 import { isOpenStart } from "./availability";
 import { loadAvailability } from "./load-availability";
 import { IST_ZONE, canonicalTimeZone } from "./time-zone";
@@ -38,10 +41,21 @@ export type StartBookingError =
   | { kind: "INVALID_INPUT"; fieldErrors: Record<string, string> }
   | { kind: "SLOT_TAKEN" }
   /// Her hours are missing or unusable: a calm "not open" for the visitor (spec 0007, AC-8).
-  | { kind: "NOT_OPEN" };
+  | { kind: "NOT_OPEN" }
+  /// Too many submits from this address, or the limiter could not answer (spec
+  /// 0008, AC-8): both fail closed with the same calm message.
+  | { kind: "RATE_LIMITED" }
+  /// A live hold already exists for this email, or too many holds in total.
+  | { kind: "HOLD_LIMIT"; cap: HoldLimit };
 
 export type StartBookingDeps = {
   db: PrismaClient;
+  limiter: RateLimiter;
+  /// The rate limit key from the request, or undefined when there is no usable
+  /// address on Vercel (then the submit is refused).
+  rateKey: string | undefined;
+  /// Test only: other caps than the real ones. Production passes nothing.
+  holdCaps?: HoldCaps;
   now: () => Date;
 };
 
@@ -77,6 +91,23 @@ function consentErrors(input: StartBookingInput): Record<string, string> {
     : { consent: snippets.consentOutdatedError };
 }
 
+/// Whether this submit may go ahead: false when the key is missing, the limit is
+/// reached or the limiter cannot answer. Failures log an error with no personal
+/// data (no address, no key).
+async function checkAllowance(deps: StartBookingDeps): Promise<boolean> {
+  if (deps.rateKey === undefined) {
+    log.error("rate limit refused: no usable client address");
+    return false;
+  }
+  const decision = await deps.limiter.check(deps.rateKey);
+  if (decision.kind === "UNAVAILABLE") {
+    log.error("rate limiter unavailable, failing closed", {
+      reason: decision.reason,
+    });
+  }
+  return decision.kind === "ALLOWED";
+}
+
 /// Holds the slot. On success the caller sends the
 /// visitor to /booking/<joinToken>?pay=1. Consent is checked here, on the server,
 /// before anything is written: no hold exists without it.
@@ -106,6 +137,12 @@ export async function startBooking(
   const input = parsed.data;
   const { db } = deps;
   const now = deps.now();
+
+  // After validation, so typing mistakes never use up the allowance (AC-8).
+  const allowance = await checkAllowance(deps);
+  if (!allowance) {
+    return { ok: false, error: { kind: "RATE_LIMITED" } };
+  }
 
   const sessionType = await db.sessionType.findFirst({
     where: { id: input.sessionTypeId, isBookable: true },
@@ -161,6 +198,14 @@ export async function startBooking(
   );
   if (!open) {
     return { ok: false, error: { kind: "SLOT_TAKEN" } };
+  }
+  const cap = await holdLimitHit(db, {
+    emailLookupHmac: hmacEmail(input.email),
+    now,
+    caps: deps.holdCaps,
+  });
+  if (cap) {
+    return { ok: false, error: { kind: "HOLD_LIMIT", cap } };
   }
   const endsAt = new Date(
     startsAt.getTime() + sessionType.durationMinutes * 60_000,

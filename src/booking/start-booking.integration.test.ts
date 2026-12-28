@@ -1,5 +1,5 @@
 import { PrismaPg } from "@prisma/adapter-pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "../generated/prisma/client";
 import { CONSENT_VERSION, snippets } from "../legal/content";
 import { decryptField } from "../shared/encryption";
@@ -7,6 +7,7 @@ import type { Envelope } from "../shared/encryption";
 import { ensureCancellationPolicy } from "../legal/policy";
 import { ensureOpenHours, openStart } from "./availability-test-support";
 import { ensureSessionTypes } from "./session-types";
+import { noGuards, uniqueEmail } from "./start-booking-test-support";
 import { startBooking } from "./start-booking";
 import type { StartBookingDeps } from "./start-booking";
 
@@ -68,7 +69,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     }
   });
 
-  const deps = (): StartBookingDeps => ({ db, now: () => now });
+  const deps = (): StartBookingDeps => ({ db, ...noGuards, now: () => now });
 
   const slot = async (index: number) =>
     (await openStart(db, now, 30, index)).toISOString();
@@ -77,7 +78,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     sessionTypeId: sessionTypeId30,
     slotStart: await slot(index),
     preferredName: "Asha Verma",
-    email: "asha@example.com",
+    email: uniqueEmail(),
     timeZone: "Asia/Kolkata",
     consentAge: true,
     consentTerms: true,
@@ -159,6 +160,85 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     expect(await db.booking.count()).toBe(before);
   });
 
+  describe("abuse guards (spec 0008, AC-8)", () => {
+    it("refuses when the limiter says limited, an unavailable limiter, and a missing key, writing nothing", async () => {
+      const before = await db.booking.count();
+      const limited = { check: async () => ({ kind: "LIMITED" as const }) };
+      const down = {
+        check: async () => ({
+          kind: "UNAVAILABLE" as const,
+          reason: "timeout",
+        }),
+      };
+
+      for (const guards of [
+        { ...noGuards, limiter: limited },
+        { ...noGuards, limiter: down },
+        { ...noGuards, rateKey: undefined },
+      ]) {
+        expect(
+          await startBooking(await form(13), { db, ...guards, now: () => now }),
+        ).toEqual({
+          ok: false,
+          error: { kind: "RATE_LIMITED" },
+        });
+      }
+      expect(await db.booking.count()).toBe(before);
+    });
+
+    it("does not spend the allowance on an invalid submit", async () => {
+      const check = vi.fn(async () => ({ kind: "ALLOWED" as const }));
+
+      await startBooking(
+        { ...(await form(13)), email: "nope" },
+        { db, ...noGuards, limiter: { check }, now: () => now },
+      );
+
+      expect(check).not.toHaveBeenCalled();
+    });
+
+    it("refuses a second live hold for the same email, but not the first, with the real cap", async () => {
+      const email = uniqueEmail();
+      const real = {
+        db,
+        limiter: noGuards.limiter,
+        rateKey: "t",
+        now: () => now,
+      };
+      const first = await startBooking({ ...(await form(14)), email }, real);
+      expect(first.ok).toBe(true);
+      if (first.ok) {
+        const row = await db.booking.findUniqueOrThrow({
+          where: { joinToken: first.value.joinToken },
+        });
+        bookingIds.push(row.id);
+      }
+      const before = await db.booking.count();
+
+      const second = await startBooking({ ...(await form(15)), email }, real);
+
+      expect(second).toEqual({
+        ok: false,
+        error: { kind: "HOLD_LIMIT", cap: "EMAIL" },
+      });
+      expect(await db.booking.count()).toBe(before);
+    });
+
+    it("refuses when the total cap is reached", async () => {
+      const result = await startBooking(await form(16), {
+        db,
+        ...noGuards,
+        holdCaps: { perEmail: 1_000, total: 0 },
+        now: () => now,
+      });
+
+      expect(result).toEqual({
+        ok: false,
+        error: { kind: "HOLD_LIMIT", cap: "TOTAL" },
+      });
+    });
+  });
+
   it("rejects a second attempt at a held slot as SLOT_TAKEN, writing no extra row", async () => {
     const chosen = await form(1);
     const first = await startBooking(chosen, deps());
@@ -180,7 +260,11 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     const late = new Date(startMs - 30 * 60_000);
     const before = await db.booking.count();
 
-    const result = await startBooking(chosen, { db, now: () => late });
+    const result = await startBooking(chosen, {
+      db,
+      ...noGuards,
+      now: () => late,
+    });
 
     expect(result).toEqual({ ok: false, error: { kind: "SLOT_TAKEN" } });
     expect(await db.booking.count()).toBe(before);
@@ -389,7 +473,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
         sessionTypeId: taxed.id,
         slotStart: (await openStart(db, later, 30, 0)).toISOString(),
       },
-      { db, now: () => later },
+      { db, ...noGuards, now: () => later },
     );
 
     expect(result.ok).toBe(true);

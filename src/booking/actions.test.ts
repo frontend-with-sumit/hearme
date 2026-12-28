@@ -13,6 +13,14 @@ vi.mock("next/navigation", () => ({ redirect }));
 vi.mock("./start-booking", () => ({ startBooking }));
 vi.mock("./start-payment", () => ({ startPayment }));
 vi.mock("../shared/db", () => ({ getDb: () => ({}) }));
+vi.mock("next/headers", () => ({
+  headers: async () => ({ get: () => null }),
+}));
+vi.mock("../shared/env", () => ({ getEnv: () => ({ onVercel: false }) }));
+vi.mock("../shared/rate-limit", () => ({ getRateLimiter: () => ({}) }));
+vi.mock("../shared/rate-limit/client-key", () => ({
+  rateLimitKey: () => "key",
+}));
 vi.mock("../shared/payments/razorpay", () => ({
   getPaymentProvider: () => ({}),
 }));
@@ -101,6 +109,37 @@ describe("startBookingAction", () => {
     expect(
       await sent({ consentAge: "true", consentTerms: "yes" }),
     ).toMatchObject({ consentAge: false, consentTerms: false });
+  });
+
+  it("shows the calm messages for the two guards (spec 0008, AC-8)", async () => {
+    const run = async (error: unknown) => {
+      startBooking.mockResolvedValue({ ok: false, error });
+      return startBookingAction(undefined, formWith({}));
+    };
+
+    expect(await run({ kind: "RATE_LIMITED" })).toEqual({
+      message:
+        "We're getting a lot of requests. Please wait a few minutes and try again.",
+    });
+    expect(await run({ kind: "HOLD_LIMIT", cap: "EMAIL" })).toEqual({
+      message:
+        "You already have a time on hold. Please finish that booking, or try again in a few minutes.",
+    });
+    expect(await run({ kind: "HOLD_LIMIT", cap: "TOTAL" })).toEqual({
+      message:
+        "A lot of people are booking right now. Please try again in a few minutes.",
+    });
+  });
+
+  it("hands startBooking the limiter and the rate key built from the request", async () => {
+    startBooking.mockResolvedValue({
+      ok: false,
+      error: { kind: "SLOT_TAKEN" },
+    });
+
+    await startBookingAction(undefined, formWith({}));
+
+    expect(startBooking.mock.calls[0][1]).toMatchObject({ rateKey: "key" });
   });
 
   it("returns the field errors beside the form for invalid input", async () => {

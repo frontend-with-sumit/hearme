@@ -6,6 +6,7 @@ import { ensureCancellationPolicy } from "../legal/policy";
 import type { PaymentProvider } from "../shared/payments/payment-provider";
 import { ensureOpenHours, openStart } from "./availability-test-support";
 import { ensureSessionTypes } from "./session-types";
+import { noGuards, uniqueEmail } from "./start-booking-test-support";
 import { startBooking } from "./start-booking";
 import { startPayment } from "./start-payment";
 
@@ -75,13 +76,13 @@ describe.skipIf(!url)("startPayment on real Postgres", () => {
         sessionTypeId,
         slotStart: (await openStart(db, now, 30, index)).toISOString(),
         preferredName: "Asha Verma",
-        email: "asha@example.com",
+        email: uniqueEmail(),
         timeZone: "Asia/Kolkata",
         consentAge: true,
         consentTerms: true,
         consentVersionSeen: CONSENT_VERSION,
       },
-      { db, now: () => now },
+      { db, ...noGuards, now: () => now },
     );
     if (!result.ok) throw new Error("could not hold a slot");
     const booking = await db.booking.findUniqueOrThrow({

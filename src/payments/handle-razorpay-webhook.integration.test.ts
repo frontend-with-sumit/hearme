@@ -10,6 +10,7 @@ import {
 } from "../booking/availability-test-support";
 import { createBookingHold } from "../shared/booking";
 import { ensureSessionTypes } from "../booking/session-types";
+import { noGuards, uniqueEmail } from "../booking/start-booking-test-support";
 import { startBooking } from "../booking/start-booking";
 import { startPayment } from "../booking/start-payment";
 import type { PaymentProvider } from "../shared/payments/payment-provider";
@@ -111,13 +112,13 @@ describe.skipIf(!url)("Razorpay webhook on real Postgres", () => {
         sessionTypeId: sessionTypeId30,
         slotStart: (await openStart(db, now, 30, 0)).toISOString(),
         preferredName: "Asha Verma",
-        email: "asha@example.com",
+        email: uniqueEmail(),
         timeZone: "Asia/Kolkata",
         consentAge: true,
         consentTerms: true,
         consentVersionSeen: CONSENT_VERSION,
       },
-      { db, now: () => now },
+      { db, ...noGuards, now: () => now },
     );
     if (!result.ok) throw new Error("could not hold a slot");
     // The pay page creates the order now (spec 0008, AC-7).

@@ -1,8 +1,12 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { snippets } from "../legal/content/snippets";
 import { getDb } from "../shared/db";
+import { getEnv } from "../shared/env";
+import { getRateLimiter } from "../shared/rate-limit";
+import { rateLimitKey } from "../shared/rate-limit/client-key";
 import { getPaymentProvider } from "../shared/payments/razorpay";
 import { startBooking } from "./start-booking";
 import { startPayment } from "./start-payment";
@@ -34,7 +38,12 @@ export async function startBookingAction(
       consentTerms: formData.get("consentTerms") === "on",
       consentVersionSeen: text(formData, "consentVersion"),
     },
-    { db: getDb(), now: () => new Date() },
+    {
+      db: getDb(),
+      limiter: getRateLimiter(),
+      rateKey: rateLimitKey(await headers(), getEnv().onVercel),
+      now: () => new Date(),
+    },
   );
   if (result.ok) {
     redirect(`/booking/${result.value.joinToken}?pay=1`);
@@ -46,6 +55,15 @@ export async function startBookingAction(
       return { message: snippets.slotTakenError };
     case "NOT_OPEN":
       return { message: snippets.bookingClosed };
+    case "RATE_LIMITED":
+      return { message: snippets.rateLimitedError };
+    case "HOLD_LIMIT":
+      return {
+        message:
+          result.error.cap === "EMAIL"
+            ? snippets.holdLimitEmailError
+            : snippets.holdLimitTotalError,
+      };
   }
 }
 

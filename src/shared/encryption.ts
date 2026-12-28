@@ -173,3 +173,20 @@ export function redactWebhookPayload(
 ): Record<string, unknown> {
   return redactValue(payload) as Record<string, unknown>;
 }
+
+/// A keyed hash of any value under a fixed label, with the current HMAC key.
+/// Used where a raw value must never be stored or logged, such as the client IP
+/// in a rate limit key (spec 0008, AC-10). The label keeps the hashes of
+/// different purposes apart.
+export function hmacLabelled(label: string, value: string): string {
+  const env = getEnv();
+  const key = env.hmacKeyring[env.currentHmacKeyVersion];
+  if (!key) {
+    throw new Error(
+      `No HMAC key configured for version "${env.currentHmacKeyVersion}"`,
+    );
+  }
+  return createHmac("sha256", Buffer.from(key, "base64"))
+    .update(`${label}:${value}`)
+    .digest("base64url");
+}
