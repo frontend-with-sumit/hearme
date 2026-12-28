@@ -15,7 +15,10 @@ export async function pickFirstTime(page: Page) {
 }
 
 /// Goes to step 1, picks a session (the first card unless a name is given),
-/// presses "Choose a time", and lands on step 2.
+/// presses "Choose a time", and lands on step 2. When the browser is not on IST,
+/// the zone script rewrites the address with `tz` and the page re-renders, which
+/// drops anything already checked. So this waits for that to finish, and callers
+/// can start picking straight away.
 export async function openStepTwo(page: Page, sessionName?: string) {
   await page.goto("/book");
   const card = sessionName
@@ -24,6 +27,13 @@ export async function openStepTwo(page: Page, sessionName?: string) {
   await card.check({ force: true });
   await page.getByRole("button", { name: "Choose a time" }).click();
   await expect(page).toHaveURL(/\/book\?step=time&session=/);
+  const zone = await page.evaluate(
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+  );
+  if (zone !== "Asia/Kolkata" && zone !== "Asia/Calcutta") {
+    await expect(page).toHaveURL(/tz=/);
+    await expect(page.getByRole("radio").first()).toBeVisible();
+  }
 }
 
 /// The whole way to the booking form on step 3.
