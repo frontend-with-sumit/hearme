@@ -125,7 +125,7 @@ async function Status({
         </dl>
       ) : undefined}
 
-      {view.state === "AWAITING_PAYMENT" && orderId && booking.holdExpiresAt ? (
+      {view.state === "AWAITING_PAYMENT" && booking.holdExpiresAt ? (
         <CheckoutLauncher
           joinToken={joinToken}
           orderId={orderId}

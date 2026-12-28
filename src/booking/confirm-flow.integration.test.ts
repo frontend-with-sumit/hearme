@@ -5,7 +5,6 @@ import { CONSENT_VERSION } from "../legal/content";
 import { ensureCancellationPolicy } from "../legal/policy";
 import type { CalendarProvider } from "../shared/calendar/calendar-provider";
 import type { EmailProvider } from "../shared/email/email-provider";
-import type { PaymentProvider } from "../shared/payments/payment-provider";
 import { calendarStep, emailStep } from "./confirm-flow";
 import type { ConfirmDeps } from "./confirm-flow";
 import { ensureOpenHours, openStart } from "./availability-test-support";
@@ -63,13 +62,6 @@ describe.skipIf(!url)("booking/confirmed steps on real Postgres", () => {
     const now = new Date(
       Date.UTC(2100, 0, 1) + Math.floor(Math.random() * 3000) * 86_400_000,
     );
-    const payments: PaymentProvider = {
-      createOrder: async (i) => ({
-        ok: true,
-        value: { orderId: `order_${i.receipt}` },
-      }),
-      refund: vi.fn(),
-    };
     const started = await startBooking(
       {
         sessionTypeId: sessionTypeId30,
@@ -80,7 +72,7 @@ describe.skipIf(!url)("booking/confirmed steps on real Postgres", () => {
         consentAccepted: true,
         consentVersionSeen: CONSENT_VERSION,
       },
-      { db, payments, now: () => now },
+      { db, now: () => now },
     );
     if (!started.ok) throw new Error("hold failed");
     const booking = await db.booking.update({

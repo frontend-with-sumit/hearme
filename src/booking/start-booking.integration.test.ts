@@ -1,17 +1,15 @@
 import { PrismaPg } from "@prisma/adapter-pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaClient } from "../generated/prisma/client";
 import { CONSENT_VERSION, snippets } from "../legal/content";
 import { ensureCancellationPolicy } from "../legal/policy";
-import type { PaymentProvider } from "../shared/payments/payment-provider";
-import { priceIncludingGst } from "./price";
 import { ensureOpenHours, openStart } from "./availability-test-support";
 import { ensureSessionTypes } from "./session-types";
 import { startBooking } from "./start-booking";
 import type { StartBookingDeps } from "./start-booking";
 
-/// Real Postgres tests for startBooking (spec 0004, AC-1 to AC-4), with a fake
-/// payment provider. Runs only when TEST_DATABASE_URL is set (see
+/// Real Postgres tests for startBooking (spec 0008, AC-4): the hold only, no
+/// order. Runs only when TEST_DATABASE_URL is set (see
 /// booking.integration.test.ts).
 
 const url = process.env.TEST_DATABASE_URL;
@@ -68,19 +66,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     }
   });
 
-  const okPayments = (): PaymentProvider => ({
-    createOrder: vi.fn(async (input) => ({
-      ok: true as const,
-      value: { orderId: `order_${input.receipt}` },
-    })),
-    refund: vi.fn(),
-  });
-
-  const deps = (payments: PaymentProvider): StartBookingDeps => ({
-    db,
-    payments,
-    now: () => now,
-  });
+  const deps = (): StartBookingDeps => ({ db, now: () => now });
 
   const slot = async (index: number) =>
     (await openStart(db, now, 30, index)).toISOString();
@@ -95,10 +81,8 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     consentVersionSeen: CONSENT_VERSION,
   });
 
-  it("holds the slot, stores encrypted contact details and creates the order and Payment row", async () => {
-    const payments = okPayments();
-
-    const result = await startBooking(await form(0), deps(payments));
+  it("holds the slot and stores encrypted contact details, making no order and no Payment row (spec 0008, AC-4)", async () => {
+    const result = await startBooking(await form(0), deps());
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -114,36 +98,19 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     expect(booking.consentVersion).toBe(CONSENT_VERSION);
     // No plaintext name or email in the row (AC-3).
     expect(JSON.stringify(booking)).not.toMatch(/Asha|asha@example/);
-    expect(booking.payments).toMatchObject([
-      {
-        razorpayOrderId: `order_${booking.id}`,
-        status: "CREATED",
-        amountInPaise: booking.priceInPaise,
-        idempotencyKey: `order-${booking.id}`,
-      },
-    ]);
-    expect(payments.createOrder).toHaveBeenCalledWith(
-      {
-        amountInPaise: booking.priceInPaise,
-        currency: "INR",
-        receipt: booking.id,
-      },
-      `order-${booking.id}`,
-    );
+    expect(booking.payments).toEqual([]);
   });
 
-  it("rejects a second attempt at a held slot as SLOT_TAKEN, writing no extra row and creating no order", async () => {
+  it("rejects a second attempt at a held slot as SLOT_TAKEN, writing no extra row", async () => {
     const chosen = await form(1);
-    const first = await startBooking(chosen, deps(okPayments()));
+    const first = await startBooking(chosen, deps());
     expect(first.ok).toBe(true);
     const before = await db.booking.count();
-    const payments = okPayments();
 
-    const second = await startBooking(chosen, deps(payments));
+    const second = await startBooking(chosen, deps());
 
     expect(second).toEqual({ ok: false, error: { kind: "SLOT_TAKEN" } });
     expect(await db.booking.count()).toBe(before);
-    expect(payments.createOrder).not.toHaveBeenCalled();
     const held = await db.booking.findMany({ where: { status: "HELD" } });
     bookingIds.push(...held.map((b) => b.id));
   });
@@ -154,64 +121,28 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     // 30 minutes before the start is inside the 60 minute notice.
     const late = new Date(startMs - 30 * 60_000);
     const before = await db.booking.count();
-    const payments = okPayments();
 
-    const result = await startBooking(chosen, {
-      db,
-      payments,
-      now: () => late,
-    });
+    const result = await startBooking(chosen, { db, now: () => late });
 
     expect(result).toEqual({ ok: false, error: { kind: "SLOT_TAKEN" } });
     expect(await db.booking.count()).toBe(before);
-    expect(payments.createOrder).not.toHaveBeenCalled();
   });
 
   it("returns a calm NOT_OPEN, not a throw, when the hours data is unusable (spec 0007, AC-8, AC-9)", async () => {
     const row = await db.availabilitySettings.findFirstOrThrow();
     const chosen = await form(0);
     const before = await db.booking.count();
-    const payments = okPayments();
     await db.availabilitySettings.update({
       where: { id: row.id },
       data: { weeklyHours: [] },
     });
     try {
-      const result = await startBooking(chosen, deps(payments));
+      const result = await startBooking(chosen, deps());
       expect(result).toEqual({ ok: false, error: { kind: "NOT_OPEN" } });
     } finally {
       await ensureOpenHours(db);
     }
     expect(await db.booking.count()).toBe(before);
-    expect(payments.createOrder).not.toHaveBeenCalled();
-  });
-
-  it("cancels the hold at once when the order cannot be created, freeing the slot", async () => {
-    const failing: PaymentProvider = {
-      createOrder: vi.fn(async () => ({
-        ok: false as const,
-        error: { kind: "RETRYABLE" as const, message: "down" },
-      })),
-      refund: vi.fn(),
-    };
-
-    const result = await startBooking(await form(2), deps(failing));
-
-    expect(result).toEqual({
-      ok: false,
-      error: { kind: "PAYMENT_UNAVAILABLE" },
-    });
-    const cancelled = await db.booking.findFirstOrThrow({
-      where: { status: "CANCELLED", cancelledBy: "SYSTEM" },
-      orderBy: { createdAt: "desc" },
-    });
-    bookingIds.push(cancelled.id);
-    expect(cancelled.cancelledAt).toBeInstanceOf(Date);
-    // The slot is free again.
-    const retry = await startBooking(await form(2), deps(okPayments()));
-    expect(retry.ok).toBe(true);
-    const held = await db.booking.findMany({ where: { status: "HELD" } });
-    bookingIds.push(...held.map((b) => b.id));
   });
 
   describe("consent (spec 0005, AC-6)", () => {
@@ -243,14 +174,13 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
         "consentRequiredError",
       ],
     ] as const)(
-      "rejects when %s, creating no hold, order or payment",
+      "rejects when %s, creating no hold",
       async (_name, change, message) => {
         const before = await countRows();
-        const payments = okPayments();
 
         const result = await startBooking(
           { ...(await form(4)), ...change },
-          deps(payments),
+          deps(),
         );
 
         expect(result).toEqual({
@@ -260,7 +190,6 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
             fieldErrors: { consent: snippets[message] },
           },
         });
-        expect(payments.createOrder).not.toHaveBeenCalled();
         expect(await countRows()).toEqual(before);
       },
     );
@@ -268,7 +197,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     it("reports the consent error beside the other field errors", async () => {
       const result = await startBooking(
         { ...(await form(4)), email: "nope", consentAccepted: false },
-        deps(okPayments()),
+        deps(),
       );
 
       expect(result).toMatchObject({
@@ -288,11 +217,11 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
 
     const notASlot = await startBooking(
       { ...(await form(0)), slotStart: "2100-01-01T04:45:00.000Z" },
-      deps(okPayments()),
+      deps(),
     );
     const badFields = await startBooking(
       { ...(await form(0)), preferredName: "  ", email: "nope" },
-      deps(okPayments()),
+      deps(),
     );
 
     expect(notASlot).toEqual({ ok: false, error: { kind: "SLOT_TAKEN" } });
@@ -309,7 +238,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     expect(await db.booking.count()).toBe(before);
   });
 
-  it("rejects a missing, unknown or not bookable session with fieldErrors.session, creating no hold, order or payment (spec 0006, AC-5)", async () => {
+  it("rejects a missing, unknown or not bookable session with fieldErrors.session, creating no hold (spec 0006, AC-5)", async () => {
     const retired = await db.sessionType.create({
       data: {
         name: "retired",
@@ -322,12 +251,11 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     extraSessionTypeIds.push(retired.id);
     const bookings = await db.booking.count();
     const payments = await db.payment.count();
-    const provider = okPayments();
 
     const base = await form(4);
     const outcomes = await Promise.all(
       ["", "not-a-uuid", crypto.randomUUID(), retired.id].map((id) =>
-        startBooking({ ...base, sessionTypeId: id }, deps(provider)),
+        startBooking({ ...base, sessionTypeId: id }, deps()),
       ),
     );
 
@@ -340,12 +268,11 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
         },
       });
     }
-    expect(provider.createOrder).not.toHaveBeenCalled();
     expect(await db.booking.count()).toBe(bookings);
     expect(await db.payment.count()).toBe(payments);
   });
 
-  it("books the chosen 60 minute session: 60 minute slots, that row's snapshot and amount (spec 0006, AC-3, AC-5)", async () => {
+  it("books the chosen 60 minute session: 60 minute slots, that row's price snapshot (spec 0006, AC-3, AC-5)", async () => {
     const sixty = await db.sessionType.findFirstOrThrow({
       where: { durationMinutes: 60 },
     });
@@ -357,14 +284,13 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
         sessionTypeId: sixty.id,
         slotStart: first.toISOString(),
       },
-      deps(okPayments()),
+      deps(),
     );
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const booking = await db.booking.findUniqueOrThrow({
       where: { joinToken: result.value.joinToken },
-      include: { payments: true },
     });
     bookingIds.push(booking.id);
     expect(booking.sessionTypeId).toBe(sixty.id);
@@ -373,12 +299,9 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
       FROM "Booking" WHERE id = ${booking.id}`;
     expect(range?.seconds).toBe(60 * 60);
     expect(booking.priceInPaise).toBe(sixty.priceInPaise);
-    expect(booking.payments[0]?.amountInPaise).toBe(
-      priceIncludingGst(sixty.priceInPaise, sixty.gstRatePercent),
-    );
   });
 
-  it("charges the price including GST while storing the price before GST (spec 0006, AC-6)", async () => {
+  it("snapshots the price before GST and the GST rate on the hold (spec 0006, AC-6)", async () => {
     const taxed = await db.sessionType.create({
       data: {
         name: "taxed",
@@ -391,7 +314,6 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     });
     extraSessionTypeIds.push(taxed.id);
     const later = new Date(now.getTime() + 40 * 86_400_000);
-    const payments = okPayments();
 
     const result = await startBooking(
       {
@@ -399,29 +321,23 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
         sessionTypeId: taxed.id,
         slotStart: (await openStart(db, later, 30, 0)).toISOString(),
       },
-      { db, payments, now: () => later },
+      { db, now: () => later },
     );
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const booking = await db.booking.findUniqueOrThrow({
       where: { joinToken: result.value.joinToken },
-      include: { payments: true },
     });
     bookingIds.push(booking.id);
     expect(booking.priceInPaise).toBe(100000);
     expect(booking.gstRatePercent).toBe(18);
-    expect(booking.payments[0]?.amountInPaise).toBe(118000);
-    expect(payments.createOrder).toHaveBeenCalledWith(
-      expect.objectContaining({ amountInPaise: 118000 }),
-      `order-${booking.id}`,
-    );
   });
 
   it("falls back to Asia/Kolkata for an unknown time zone", async () => {
     const result = await startBooking(
       { ...(await form(3)), timeZone: "Mars/Olympus" },
-      deps(okPayments()),
+      deps(),
     );
 
     expect(result.ok).toBe(true);
@@ -431,84 +347,5 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     });
     bookingIds.push(booking.id);
     expect(booking.timeZone).toBe("Asia/Kolkata");
-  });
-
-  it("still answers PAYMENT_UNAVAILABLE instead of throwing when freeing the hold also fails after an order failure", async () => {
-    const failing: PaymentProvider = {
-      createOrder: vi.fn(async () => ({
-        ok: false as const,
-        error: { kind: "RETRYABLE" as const, message: "down" },
-      })),
-      refund: vi.fn(),
-    };
-    // A db whose booking updates fail, everything else real.
-    const failingDb = new Proxy(db, {
-      get(target, prop, receiver) {
-        if (prop === "booking") {
-          return new Proxy(target.booking, {
-            get(bookingTarget, bookingProp, bookingReceiver) {
-              if (bookingProp === "update") {
-                return async () => {
-                  throw new Error("db down");
-                };
-              }
-              return Reflect.get(bookingTarget, bookingProp, bookingReceiver);
-            },
-          });
-        }
-        return Reflect.get(target, prop, receiver);
-      },
-    });
-
-    const outcome = await startBooking(await form(8), {
-      ...deps(failing),
-      db: failingDb,
-    }).then(
-      (value) => ({ threw: false as const, value }),
-      (error: unknown) => ({ threw: true as const, error }),
-    );
-
-    // Clean up whatever the run left held, so the slot does not stay blocked.
-    const left = await db.booking.findMany({ where: { status: "HELD" } });
-    bookingIds.push(...left.map((row) => row.id));
-
-    expect(outcome).toEqual({
-      threw: false,
-      value: { ok: false, error: { kind: "PAYMENT_UNAVAILABLE" } },
-    });
-  });
-
-  it("frees the slot when the Payment row cannot be saved after the order exists", async () => {
-    const payments = okPayments();
-    // A db whose Payment writes fail, everything else real.
-    const failingDb = new Proxy(db, {
-      get(target, prop, receiver) {
-        if (prop === "payment") {
-          return {
-            create: async () => {
-              throw new Error("db down");
-            },
-          };
-        }
-        return Reflect.get(target, prop, receiver);
-      },
-    });
-
-    const result = await startBooking(await form(7), {
-      ...deps(payments),
-      db: failingDb,
-    });
-
-    expect(result).toEqual({
-      ok: false,
-      error: { kind: "PAYMENT_UNAVAILABLE" },
-    });
-    const rows = await db.booking.findMany({
-      where: { status: "CANCELLED", cancelledBy: "SYSTEM" },
-      orderBy: { createdAt: "desc" },
-      take: 1,
-    });
-    bookingIds.push(...rows.map((row) => row.id));
-    expect(rows[0]?.cancelledAt).not.toBeNull();
   });
 });

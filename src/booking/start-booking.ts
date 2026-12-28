@@ -5,18 +5,15 @@ import { CONSENT_VERSION, snippets } from "../legal/content";
 import { createBookingHold } from "../shared/booking";
 import { encryptField, hmacEmail } from "../shared/encryption";
 import { log } from "../shared/logger";
-import type { PaymentProvider } from "../shared/payments/payment-provider";
 import type { Result } from "../shared/result";
-import { priceIncludingGst } from "./price";
 import { isOpenStart } from "./availability";
 import { loadAvailability } from "./load-availability";
 import { IST_ZONE, canonicalTimeZone } from "./time-zone";
 
-/// The server side of "submit the /book form" (spec 0004, AC-1 to AC-4): validate,
-/// hold the slot in one insert with the encrypted contact details, create the
-/// Razorpay Order and its Payment row, and free the slot again if the order
-/// cannot be created. Dependencies are passed in so tests can use a fake
-/// payment provider and a real database.
+/// The server side of "submit the /book form" (spec 0008, AC-4): validate and hold
+/// the slot in one insert with the encrypted contact details. It makes no
+/// Razorpay call: the pay page creates the order (see start-payment.ts).
+/// Dependencies are passed in so tests can use a real database.
 
 export type StartBookingInput = {
   /// The session type the visitor chose on step 1 (spec 0006). Only an id: the
@@ -36,12 +33,10 @@ export type StartBookingError =
   | { kind: "INVALID_INPUT"; fieldErrors: Record<string, string> }
   | { kind: "SLOT_TAKEN" }
   /// Her hours are missing or unusable: a calm "not open" for the visitor (spec 0007, AC-8).
-  | { kind: "NOT_OPEN" }
-  | { kind: "PAYMENT_UNAVAILABLE" };
+  | { kind: "NOT_OPEN" };
 
 export type StartBookingDeps = {
   db: PrismaClient;
-  payments: PaymentProvider;
   now: () => Date;
 };
 
@@ -77,9 +72,9 @@ function consentError(input: StartBookingInput): string | undefined {
   return undefined;
 }
 
-/// Holds the slot and creates the payment order. On success the caller sends the
+/// Holds the slot. On success the caller sends the
 /// visitor to /booking/<joinToken>?pay=1. Consent is checked here, on the server,
-/// before anything is written: no hold, order or payment row exists without it.
+/// before anything is written: no hold exists without it.
 export async function startBooking(
   rawInput: StartBookingInput,
   deps: StartBookingDeps,
@@ -104,7 +99,7 @@ export async function startBooking(
     return { ok: false, error: { kind: "INVALID_INPUT", fieldErrors } };
   }
   const input = parsed.data;
-  const { db, payments } = deps;
+  const { db } = deps;
   const now = deps.now();
 
   const sessionType = await db.sessionType.findFirst({
@@ -166,11 +161,6 @@ export async function startBooking(
     startsAt.getTime() + sessionType.durationMinutes * 60_000,
   );
 
-  // The amount charged: the same function the step 1 cards use (spec 0006, AC-6).
-  const totalInPaise = priceIncludingGst(
-    sessionType.priceInPaise,
-    sessionType.gstRatePercent,
-  );
   const bookingId = randomUUID();
   const hold = await createBookingHold(
     {
@@ -199,53 +189,6 @@ export async function startBooking(
     throw new Error("Generated slot has an invalid range");
   }
 
-  const order = await payments.createOrder(
-    {
-      amountInPaise: totalInPaise,
-      currency: "INR",
-      receipt: bookingId,
-    },
-    `order-${bookingId}`,
-  );
-  if (!order.ok) {
-    // Free the slot at once instead of leaving it held for the full hold time.
-    // If even that fails the hold simply expires on its own, so never let it
-    // turn a clean "payment unavailable" answer into a thrown error.
-    await db.booking
-      .update({
-        where: { id: bookingId },
-        data: { status: "CANCELLED", cancelledBy: "SYSTEM", cancelledAt: now },
-      })
-      .catch(() => undefined);
-    log.warn("order creation failed, hold cancelled", {
-      bookingId,
-      kind: order.error.kind,
-      code: order.error.code,
-    });
-    return { ok: false, error: { kind: "PAYMENT_UNAVAILABLE" } };
-  }
-
-  try {
-    await db.payment.create({
-      data: {
-        bookingId,
-        razorpayOrderId: order.value.orderId,
-        amountInPaise: totalInPaise,
-        status: "CREATED",
-        idempotencyKey: `order-${bookingId}`,
-      },
-    });
-  } catch {
-    // The order exists but cannot be paid for: free the slot, like an order failure.
-    await db.booking
-      .update({
-        where: { id: bookingId },
-        data: { status: "CANCELLED", cancelledBy: "SYSTEM", cancelledAt: now },
-      })
-      .catch(() => undefined);
-    log.error("payment row not saved, hold cancelled", { bookingId });
-    return { ok: false, error: { kind: "PAYMENT_UNAVAILABLE" } };
-  }
   log.info("booking held", { bookingId });
   return { ok: true, value: { joinToken: hold.value.joinToken } };
 }

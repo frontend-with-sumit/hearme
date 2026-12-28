@@ -5,6 +5,8 @@ import { snippets } from "../legal/content/snippets";
 import { getDb } from "../shared/db";
 import { getPaymentProvider } from "../shared/payments/razorpay";
 import { startBooking } from "./start-booking";
+import { startPayment } from "./start-payment";
+import type { PaymentOrderView, StartPaymentError } from "./start-payment";
 import type { BookingFormState } from "./booking-form-state";
 
 const text = (formData: FormData, name: string): string => {
@@ -29,7 +31,7 @@ export async function startBookingAction(
       consentAccepted: formData.get("consent") === "on",
       consentVersionSeen: text(formData, "consentVersion"),
     },
-    { db: getDb(), payments: getPaymentProvider(), now: () => new Date() },
+    { db: getDb(), now: () => new Date() },
   );
   if (result.ok) {
     redirect(`/booking/${result.value.joinToken}?pay=1`);
@@ -41,10 +43,26 @@ export async function startBookingAction(
       return { message: snippets.slotTakenError };
     case "NOT_OPEN":
       return { message: snippets.bookingClosed };
-    case "PAYMENT_UNAVAILABLE":
-      return {
-        message:
-          "We could not start the payment. Please try again in a moment.",
-      };
   }
+}
+
+/// What the pay page's checkout launcher gets back (spec 0008, AC-7).
+export type StartPaymentActionResult =
+  | { ok: true; value: PaymentOrderView }
+  | { ok: false; error: StartPaymentError };
+
+/// The pay page's server action: gives back the Razorpay order for a live hold,
+/// creating it the first time. The unguessable join token is the capability, as
+/// on the status page. Never throws across the boundary: a failure is a value.
+export async function startPaymentAction(
+  joinToken: string,
+): Promise<StartPaymentActionResult> {
+  if (typeof joinToken !== "string" || joinToken === "") {
+    return { ok: false, error: { kind: "NOT_PAYABLE" } };
+  }
+  return startPayment(joinToken, {
+    db: getDb(),
+    payments: getPaymentProvider(),
+    now: () => new Date(),
+  });
 }

@@ -11,6 +11,7 @@ import {
 import { createBookingHold } from "../shared/booking";
 import { ensureSessionTypes } from "../booking/session-types";
 import { startBooking } from "../booking/start-booking";
+import { startPayment } from "../booking/start-payment";
 import type { PaymentProvider } from "../shared/payments/payment-provider";
 import { handleRazorpayWebhook } from "./handle-razorpay-webhook";
 import type { WebhookDeps } from "./handle-razorpay-webhook";
@@ -115,9 +116,16 @@ describe.skipIf(!url)("Razorpay webhook on real Postgres", () => {
         consentAccepted: true,
         consentVersionSeen: CONSENT_VERSION,
       },
-      { db, payments, now: () => now },
+      { db, now: () => now },
     );
     if (!result.ok) throw new Error("could not hold a slot");
+    // The pay page creates the order now (spec 0008, AC-7).
+    const order = await startPayment(result.value.joinToken, {
+      db,
+      payments,
+      now: () => now,
+    });
+    if (!order.ok) throw new Error("could not create the order");
     const booking = await db.booking.findUniqueOrThrow({
       where: { joinToken: result.value.joinToken },
       include: { payments: true },

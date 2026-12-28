@@ -164,7 +164,7 @@ Collect preferred name, email, optional phone and note, with the two required co
 **Done when:** the form validates required fields and both checkboxes, the note enforces the 280 char limit and warning copy, and submitted details are stored through the encrypted envelope, never in plaintext.
 - [x] Design it (spec): `/architect booking step 3 details`
 - [ ] Build it: `/develop booking step 3 details`
-  - [ ] The thin thread: hold only in `startBooking`, `startPaymentAction` and the pay page creating the order (AC-4, 5, 7)
+  - [x] The thin thread: hold only in `startBooking`, `startPaymentAction` and the pay page creating the order (AC-4, 5, 7)
   - [ ] Phone, note and the two consent boxes: one input schema, encryption, new snippets, consent version bump, launch guard entry (AC-2, 3, 11)
   - [ ] Abuse guards and update in place: rate limit port with Upstash, database hold caps, own hold excluded, the `hold` link (AC-5, 6, 8)
   - [ ] The screen and proof: Figma frame, plain form post, accessibility, privacy and Playwright with and without scripts (AC-1, 9, 10, 12, 13)
