@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { snippets } from "@/legal/content/snippets";
@@ -19,6 +19,11 @@ const { findMany, logError, findSettings, queryRaw } = vi.hoisted(() => ({
 // The zone suggestion script reads the router; it never runs in a server render.
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn() }),
+}));
+// A marker stands in for the zone script, which renders nothing, so a test can
+// tell whether the page asked for it.
+vi.mock("@/booking/zone-detect", () => ({
+  ZoneDetect: () => createElement("i", { "data-zone-detect": "" }),
 }));
 vi.mock("next/server", () => ({ connection: () => Promise.resolve() }));
 vi.mock("@/shared/db", () => ({
@@ -257,6 +262,19 @@ describe("/book steps 2 and 3", () => {
     expect(findSettings).not.toHaveBeenCalled();
   });
 
+  it("runs the zone script on step 2 only, never on the step 3 fallback (AC-4)", async () => {
+    const marker = "data-zone-detect";
+
+    expect(await renderBook(params())).toContain(marker);
+    expect(await renderBook(params({ tz: "Asia/Kolkata" }))).not.toContain(
+      marker,
+    );
+    // step=details with no usable time falls back to a time view, with its alert.
+    const fallback = await renderBook(params({ step: "details" }));
+    expect(fallback).toContain(snippets.chooseTimeAlert);
+    expect(fallback).not.toContain(marker);
+  });
+
   it("puts the first message in the page title (AC-6)", async () => {
     const title = async (extra: Record<string, string>) =>
       String(
@@ -274,5 +292,29 @@ describe("/book steps 2 and 3", () => {
     expect(await title({ slot: "2026-12-22T04:45:00.000Z" })).toBe(
       `${snippets.slotGoneAlert} · ${snippets.stepTwoTitle} · HearMe`,
     );
+  });
+
+  it("titles step 3 and the calm messages for what they show (WCAG 2.4.2)", async () => {
+    const title = async (extra: Record<string, string>) =>
+      String(
+        (
+          await generateMetadata({
+            searchParams: Promise.resolve(params(extra)),
+          } as never)
+        ).title,
+      );
+
+    const slot = "2026-12-22T04:30:00.000Z";
+    expect(await title({ step: "details", slot, tz: "Asia/Kolkata" })).toBe(
+      `${snippets.detailsStepHeading} · HearMe`,
+    );
+
+    findSettings.mockResolvedValue(settingsRow({ maxPerDay: 0 }));
+    expect(await title({})).toBe(
+      "No times are open in the next 30 days. Please check back soon. · HearMe",
+    );
+
+    findSettings.mockResolvedValue(null);
+    expect(await title({})).toBe(`${snippets.bookingClosed} · HearMe`);
   });
 });

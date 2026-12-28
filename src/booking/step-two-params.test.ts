@@ -35,6 +35,13 @@ describe("parseStepTwoParams", () => {
     expect(parseStepTwoParams({ slot: "" }).slotGiven).toBe(false);
   });
 
+  it("canonicalises the zone and drops offset zones", () => {
+    expect(parseStepTwoParams({ tz: "america/new_york" }).tz).toBe(
+      "America/New_York",
+    );
+    expect(parseStepTwoParams({ tz: "+05:30" }).tz).toBeUndefined();
+  });
+
   it("uses the first value of a repeated parameter", () => {
     expect(parseStepTwoParams({ month: ["2026-12", "bad"] }).month).toBe(
       "2026-12",

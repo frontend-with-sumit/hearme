@@ -12,33 +12,34 @@ const partsOf = (
     formatter.formatToParts(instant).map((part) => [part.type, part.value]),
   );
 
-const dateFormatters = new Map<string, Intl.DateTimeFormat>();
-const dateFormatter = (zone: string): Intl.DateTimeFormat => {
-  const known = dateFormatters.get(zone);
-  if (known) return known;
-  const made = new Intl.DateTimeFormat("en-CA", {
+/// A function giving the calendar date (`YYYY-MM-DD`) of an instant in a zone.
+/// The formatter is built once per call here, never cached at module level, so
+/// no shared state grows with the zones a visitor sends.
+const dateKeyIn = (zone: string): ((instant: Date) => string) => {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
     timeZone: zone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
   });
-  dateFormatters.set(zone, made);
-  return made;
+  return (instant) => {
+    const { year, month, day } = partsOf(formatter, instant);
+    return `${year}-${month}-${day}`;
+  };
 };
 
 /// The calendar date (`YYYY-MM-DD`) of an instant in a zone.
-export function dateInZone(instant: Date, zone: string): string {
-  const { year, month, day } = partsOf(dateFormatter(zone), instant);
-  return `${year}-${month}-${day}`;
-}
+export const dateInZone = (instant: Date, zone: string): string =>
+  dateKeyIn(zone)(instant);
 
 /// Open starts grouped by the visitor's date, each group in time order.
 export function groupByDate(
   starts: readonly Date[],
   zone: string,
 ): ReadonlyMap<string, Date[]> {
+  const dateKey = dateKeyIn(zone);
   return starts.reduce((groups, start) => {
-    const key = dateInZone(start, zone);
+    const key = dateKey(start);
     return groups.set(key, [...(groups.get(key) ?? []), start]);
   }, new Map<string, Date[]>());
 }

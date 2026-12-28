@@ -5,19 +5,25 @@ import { snippets } from "../legal/content/snippets";
 
 export const IST_ZONE = "Asia/Kolkata";
 
-/// True when `Intl` knows the zone. An unknown value is never an error for the
-/// visitor: the caller treats it as absent.
-export function isValidTimeZone(value: string): boolean {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 const isIst = (zone: string): boolean =>
   zone === "Asia/Kolkata" || zone === "Asia/Calcutta";
+
+/// The canonical name of a zone, or `undefined` when `Intl` does not know it or
+/// it is a bare offset such as `+05:30`. Case variants collapse to the one name
+/// `Intl` reports, and both IST names become `Asia/Kolkata`, so a crafted value
+/// can never mint a new key. An unusable value is never an error for the
+/// visitor: the caller treats it as absent.
+export function canonicalTimeZone(value: string): string | undefined {
+  try {
+    const resolved = new Intl.DateTimeFormat("en", {
+      timeZone: value,
+    }).resolvedOptions().timeZone;
+    if (/^[+-]/.test(resolved)) return undefined;
+    return isIst(resolved) ? IST_ZONE : resolved;
+  } catch {
+    return undefined;
+  }
+}
 
 const partOf = (
   parts: Intl.DateTimeFormatPart[],

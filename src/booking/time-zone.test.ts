@@ -1,13 +1,27 @@
 import { describe, expect, it } from "vitest";
 
-import { isValidTimeZone, timeZoneLabel, timeZoneList } from "./time-zone";
+import { canonicalTimeZone, timeZoneLabel, timeZoneList } from "./time-zone";
 
 describe("time zones", () => {
   it("accepts real zones and rejects the rest", () => {
-    expect(isValidTimeZone("Asia/Kolkata")).toBe(true);
-    expect(isValidTimeZone("America/New_York")).toBe(true);
-    expect(isValidTimeZone("Mars/Olympus")).toBe(false);
-    expect(isValidTimeZone("")).toBe(false);
+    expect(canonicalTimeZone("Asia/Kolkata")).toMatch(
+      /^Asia\/(Kolkata|Calcutta)$/,
+    );
+    expect(canonicalTimeZone("America/New_York")).toBe("America/New_York");
+    expect(canonicalTimeZone("Mars/Olympus")).toBeUndefined();
+    expect(canonicalTimeZone("")).toBeUndefined();
+  });
+
+  it("collapses case variants to one canonical name", () => {
+    expect(canonicalTimeZone("america/new_york")).toBe("America/New_York");
+    expect(canonicalTimeZone("AMERICA/NEW_YORK")).toBe("America/New_York");
+    expect(canonicalTimeZone("asia/kolkata")).toBe("Asia/Kolkata");
+    expect(canonicalTimeZone("ASIA/CALCUTTA")).toBe("Asia/Kolkata");
+  });
+
+  it("rejects bare offsets", () => {
+    expect(canonicalTimeZone("+05:30")).toBeUndefined();
+    expect(canonicalTimeZone("-08:00")).toBeUndefined();
   });
 
   it("labels IST from a snippet, including the old name", () => {

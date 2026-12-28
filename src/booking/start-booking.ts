@@ -10,7 +10,7 @@ import type { Result } from "../shared/result";
 import { priceIncludingGst } from "./price";
 import { isOpenStart } from "./availability";
 import { loadAvailability } from "./load-availability";
-import { IST_ZONE, isValidTimeZone } from "./time-zone";
+import { IST_ZONE, canonicalTimeZone } from "./time-zone";
 
 /// The server side of "submit the /book form" (spec 0004, AC-1 to AC-4): validate,
 /// hold the slot in one insert with the encrypted contact details, create the
@@ -64,7 +64,7 @@ const inputSchema = z.object({
   // A bad zone falls back to IST instead of blocking the booking.
   timeZone: z
     .string()
-    .transform((value) => (isValidTimeZone(value) ? value : IST_ZONE)),
+    .transform((value) => canonicalTimeZone(value) ?? IST_ZONE),
 });
 
 /// The consent error to show, if any (spec 0005, AC-6). A box left unticked wins

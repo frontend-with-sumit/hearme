@@ -1,5 +1,5 @@
 import { isRealIstDate } from "./availability-settings";
-import { isValidTimeZone } from "./time-zone";
+import { canonicalTimeZone } from "./time-zone";
 
 /// Reads and checks the step 2 address values (spec 0007, AC-5). Anything
 /// unusable comes back `undefined`, never an error. Repeated parameters use the
@@ -41,6 +41,6 @@ export function parseStepTwoParams(params: RawParams): StepTwoParams {
     date: date !== undefined && isRealIstDate(date) ? date : undefined,
     slot: parseSlot(rawSlot),
     slotGiven: rawSlot !== undefined && rawSlot !== "",
-    tz: tz !== undefined && tz !== "" && isValidTimeZone(tz) ? tz : undefined,
+    tz: tz === undefined || tz === "" ? undefined : canonicalTimeZone(tz),
   };
 }

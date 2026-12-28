@@ -113,6 +113,34 @@ async function resolveScreen(searchParams: Promise<SearchParams>) {
   };
 }
 
+/// The title names the page the visitor is on (WCAG 2.4.2): the step 2 title,
+/// with any alert first, only on the date and time screen; the step 3 heading,
+/// the closed wording or the no times wording on the others.
+function pageTitle(
+  view: Awaited<ReturnType<typeof resolveScreen>>["view"],
+  step: Awaited<ReturnType<typeof resolveScreen>>["step"],
+): string {
+  if (view.kind === "closed") return snippets.bookingClosed;
+  if (view.kind === "choose") {
+    return view.error
+      ? `${sessionErrorText(view.error)} · Book a session`
+      : "Book a session";
+  }
+  if (!step) return "Book a session";
+  switch (step.kind) {
+    case "notOpen":
+      return snippets.bookingClosed;
+    case "noTimes":
+      return fillTokens(snippets.noTimesOpen, { days: step.days });
+    case "details":
+      return snippets.detailsStepHeading;
+    case "time":
+      return step.alert
+        ? `${alertText(step.alert)} · ${snippets.stepTwoTitle}`
+        : snippets.stepTwoTitle;
+  }
+}
+
 /// The page title carries the first message, so a screen reader hears it first
 /// even without scripts (spec 0006, AC-2; spec 0007, AC-6).
 export async function generateMetadata({
@@ -120,14 +148,7 @@ export async function generateMetadata({
 }: PageProps<"/book">): Promise<Metadata> {
   await connection();
   const { view, step } = await resolveScreen(searchParams);
-  const base =
-    view.kind === "choose" && view.error
-      ? `${sessionErrorText(view.error)} · Book a session`
-      : step?.kind === "time" && step.alert
-        ? `${alertText(step.alert)} · ${snippets.stepTwoTitle}`
-        : step
-          ? snippets.stepTwoTitle
-          : "Book a session";
+  const base = pageTitle(view, step);
   return { title: `${base} · ${TITLE_SUFFIX}` };
 }
 
@@ -354,7 +375,7 @@ async function BookContent({
           inputName="slot"
           chooseMessage={snippets.chooseTimeAlert}
         />
-        {step.tzGiven ? undefined : <ZoneDetect />}
+        {step.tzGiven || view.kind !== "time" ? undefined : <ZoneDetect />}
       </BookingShell>
     );
   }
