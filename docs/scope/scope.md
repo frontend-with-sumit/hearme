@@ -18,8 +18,8 @@ _These are recommendations to keep the build orderly, not requirements. Skip any
 | 5 | Core booking thread | Slice 1 | in-progress |
 | 6 | Service terms & legal content | Slice 2 | in-progress |
 | 9 | Booking step 1: Session | Slice 2 | done |
-| 10 | Booking step 2: Date & time | Slice 2 | in-progress |
-| 11 | Booking step 3: Details | Slice 2 | planned |
+| 10 | Booking step 2: Date & time | Slice 2 | done |
+| 11 | Booking step 3: Details | Slice 2 | in-progress |
 | 12 | Booking step 4: Payment | Slice 2 | planned |
 | 14 | Booking confirmed screen | Slice 2 | planned |
 | 13 | Google Calendar & Meet integration | Slice 3 | planned |
@@ -144,9 +144,9 @@ Let a visitor pick a session length and see the scope reassurances before commit
 - [x] Document it: `/document booking step 1 session`
 Spec [0006](../specs/0006-booking-step-1-session/index.md) · code in `src/booking/`, `src/app/book/`, `src/components/`, `src/legal/content/`, `prisma/`
 
-### 10. Booking step 2: Date & time · in-progress
+### 10. Booking step 2: Date & time · done
 Show only real, open slots computed from her availability settings, buffer, minimum notice, and booking window, never her busy blocks, in the client's time zone.
-**Done when:** the calendar marks available vs unavailable dates correctly, slot generation respects buffer/min notice/booking window/max per day, a hold is taken on selection, and the time zone line is correct and changeable.
+**Done when:** the calendar marks available vs unavailable dates correctly, slot generation respects buffer/min notice/booking window/max per day, the chosen time is checked again, and the hold is taken, when details are submitted in step 3, and the time zone line is correct and changeable.
 - [x] Design it (spec): `/architect booking step 2 date & time`
 - [x] Build it: `/develop booking step 2 date & time`
   - [x] Hours data and the rules function: hours shape, migration and seed, the pure open times function with its test matrix (AC-2, 9, 13)
@@ -159,10 +159,20 @@ Show only real, open slots computed from her availability settings, buffer, mini
 - [x] Document it: `/document booking step 2 date & time`
 Spec [0007](../specs/0007-booking-step-2-date-time/index.md) · code in `src/booking/`, `src/app/book/`, `src/legal/content/`, `prisma/`, `e2e/`
 
-### 11. Booking step 3: Details · needs a decision
+### 11. Booking step 3: Details · in-progress
 Collect preferred name, email, optional phone and note, with the two required consent checkboxes, encrypting what is collected.
 **Done when:** the form validates required fields and both checkboxes, the note enforces the 280 char limit and warning copy, and submitted details are stored through the encrypted envelope, never in plaintext.
-- [ ] Design it (spec): `/architect booking step 3 details`
+- [x] Design it (spec): `/architect booking step 3 details`
+- [ ] Build it: `/develop booking step 3 details`
+  - [ ] The thin thread: hold only in `startBooking`, `startPaymentAction` and the pay page creating the order (AC-4, 5, 7)
+  - [ ] Phone, note and the two consent boxes: one input schema, encryption, new snippets, consent version bump, launch guard entry (AC-2, 3, 11)
+  - [ ] Abuse guards and update in place: rate limit port with Upstash, database hold caps, own hold excluded, the `hold` link (AC-5, 6, 8)
+  - [ ] The screen and proof: Figma frame, plain form post, accessibility, privacy and Playwright with and without scripts (AC-1, 9, 10, 12, 13)
+- [ ] Verify it: `/check verify booking step 3 details`
+- [ ] Test it: `/test booking step 3 details`
+- [ ] Review it (fresh model): `/check review booking step 3 details`
+- [ ] Document it: `/document booking step 3 details`
+Spec [0008](../specs/0008-booking-step-3-details/index.md) · code in `src/booking/`, `src/app/book/`, `src/app/booking/`, `src/shared/`, `src/legal/content/`, `e2e/`
 
 ### 12. Booking step 4: Payment · needs a decision
 Take payment through Razorpay hosted checkout against a real countdown hold, confirming the booking only on a verified webhook.
