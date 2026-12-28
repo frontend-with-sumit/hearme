@@ -268,7 +268,7 @@ test.describe("without scripts", () => {
   test("picks a time, sees the message for no time, changes zone and lands on step 3", async ({
     page,
   }) => {
-    await openStepTwo(page);
+    await openStepTwo(page, undefined, { scripts: false });
 
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(
@@ -294,7 +294,7 @@ test.describe("without scripts", () => {
   });
 
   test("a day link changes the day without scripts", async ({ page }) => {
-    await openStepTwo(page);
+    await openStepTwo(page, undefined, { scripts: false });
     const links = page.getByRole("link", { name: /times available/ });
     if ((await links.count()) < 2) return;
     const heading = await page.locator("h2").nth(1).textContent();

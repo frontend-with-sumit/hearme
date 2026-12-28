@@ -18,8 +18,13 @@ export async function pickFirstTime(page: Page) {
 /// presses "Choose a time", and lands on step 2. When the browser is not on IST,
 /// the zone script rewrites the address with `tz` and the page re-renders, which
 /// drops anything already checked. So this waits for that to finish, and callers
-/// can start picking straight away.
-export async function openStepTwo(page: Page, sessionName?: string) {
+/// can start picking straight away. A test that turns scripts off passes
+/// `{ scripts: false }`, because nothing rewrites the address then.
+export async function openStepTwo(
+  page: Page,
+  sessionName?: string,
+  options: { scripts?: boolean } = {},
+) {
   await page.goto("/book");
   const card = sessionName
     ? page.getByRole("radio", { name: new RegExp(sessionName) })
@@ -30,7 +35,11 @@ export async function openStepTwo(page: Page, sessionName?: string) {
   const zone = await page.evaluate(
     () => Intl.DateTimeFormat().resolvedOptions().timeZone,
   );
-  if (zone !== "Asia/Kolkata" && zone !== "Asia/Calcutta") {
+  if (
+    options.scripts !== false &&
+    zone !== "Asia/Kolkata" &&
+    zone !== "Asia/Calcutta"
+  ) {
     await expect(page).toHaveURL(/tz=/);
     await expect(page.getByRole("radio").first()).toBeVisible();
   }
