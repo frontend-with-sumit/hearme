@@ -153,8 +153,8 @@ Show only real, open slots computed from her availability settings, buffer, mini
   - [x] The thin thread: real availability in `startBooking` and the `/book` step switch with the placeholder step 3 (AC-2, 5, 7, 8, 9)
   - [x] The screen: calendar, times, time zone line, small scripts and edge cases (AC-1, 3, 4, 6, 11, 12)
   - [x] Proof: axe, Playwright with and without scripts, privacy check, consent bump, Figma compare, migration diff (AC-1, 9, 10, 11, 12, 13)
-- [ ] Verify it: `/check verify booking step 2 date & time`
-- [ ] Test it: `/test booking step 2 date & time`
+- [x] Verify it: `/check verify booking step 2 date & time`
+- [x] Test it: `/test booking step 2 date & time`
 - [ ] Review it (fresh model): `/check review booking step 2 date & time`
 - [ ] Document it: `/document booking step 2 date & time`
 Spec [0007](../specs/0007-booking-step-2-date-time/index.md) · code in `src/booking/`, `src/app/book/`, `src/legal/content/`, `prisma/`, `e2e/`
