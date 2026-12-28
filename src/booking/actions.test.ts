@@ -65,33 +65,42 @@ describe("startBookingAction", () => {
       phone: "",
       note: "",
       timeZone: "",
-      consentAccepted: false,
+      consentAge: false,
+      consentTerms: false,
       consentVersionSeen: "",
     });
   });
 
-  it("reads the consent box as ticked only when it posts exactly on (spec 0005, AC-6)", async () => {
+  it("reads each consent box as ticked only when it posts exactly on (spec 0008, AC-3)", async () => {
     startBooking.mockResolvedValue({
       ok: false,
       error: { kind: "SLOT_TAKEN" },
     });
 
-    const accepted = (fields: Record<string, string>) =>
+    const sent = (fields: Record<string, string>) =>
       startBookingAction(undefined, formWith(fields)).then(
         () => startBooking.mock.lastCall?.[0],
       );
 
     expect(
-      await accepted({ consent: "on", consentVersion: "v" }),
+      await sent({
+        consentAge: "on",
+        consentTerms: "on",
+        consentVersion: "v",
+      }),
     ).toMatchObject({
-      consentAccepted: true,
+      consentAge: true,
+      consentTerms: true,
       consentVersionSeen: "v",
     });
-    // Anything but the checkbox's own value does not count.
-    expect(await accepted({ consent: "true" })).toMatchObject({
-      consentAccepted: false,
+    expect(await sent({ consentAge: "on" })).toMatchObject({
+      consentAge: true,
+      consentTerms: false,
     });
-    expect(await accepted({})).toMatchObject({ consentAccepted: false });
+    // Anything but the checkbox's own value does not count.
+    expect(
+      await sent({ consentAge: "true", consentTerms: "yes" }),
+    ).toMatchObject({ consentAge: false, consentTerms: false });
   });
 
   it("returns the field errors beside the form for invalid input", async () => {

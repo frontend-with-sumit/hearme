@@ -251,7 +251,7 @@ test("step 3 shows the session error with a link back to step 1 when the session
   await openBookingForm(page, "A conversation");
   await page.getByLabel("Preferred name").fill("Test Person");
   await page.getByLabel("Email").fill("test.person@example.com");
-  await page.getByRole("checkbox").check();
+  for (const box of await page.getByRole("checkbox").all()) await box.check();
   // A tampered or stale session id: the server must refuse it. Set last,
   // because a re-render of the form (the consent box) would reset the field.
   await page

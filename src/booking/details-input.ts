@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+import { snippets } from "../legal/content/snippets";
+import { fillTokens } from "./fill-tokens";
+
 /// The pure rules for the step 3 details (spec 0008, AC-2). One place counts
 /// characters, cleans the phone and normalises the note, so the server schema,
 /// the live counter and the tests can never disagree.
@@ -27,16 +30,13 @@ export function cleanPhone(value: string): string | undefined {
   return PHONE_SHAPE.test(cleaned) ? cleaned : undefined;
 }
 
-/// Draft copy, moved into src/legal/content/snippets.ts with the consent version
-/// bump in build slice 3 (spec 0008, AC-11).
 const messages = {
-  nameRequired: "Enter the name you would like to be called",
-  nameTooLong: `Use ${NAME_MAX} characters or fewer`,
-  emailTooLong: `Use ${EMAIL_MAX} characters or fewer`,
-  emailInvalid: "Enter a valid email address",
-  phoneInvalid:
-    "Enter a phone number with 7 to 15 digits, like +91 98765 43210",
-  noteTooLong: `Use ${NOTE_MAX} characters or fewer`,
+  nameRequired: snippets.nameRequiredError,
+  nameTooLong: fillTokens(snippets.nameTooLongError, { max: NAME_MAX }),
+  emailTooLong: fillTokens(snippets.emailTooLongError, { max: EMAIL_MAX }),
+  emailInvalid: snippets.emailInvalidError,
+  phoneInvalid: snippets.phoneInvalidError,
+  noteTooLong: fillTokens(snippets.noteTooLongError, { max: NOTE_MAX }),
 } as const;
 
 /// The name, email, phone and note fields of the step 3 form. The phone and note

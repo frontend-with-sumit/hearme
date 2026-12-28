@@ -79,7 +79,8 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     preferredName: "Asha Verma",
     email: "asha@example.com",
     timeZone: "Asia/Kolkata",
-    consentAccepted: true,
+    consentAge: true,
+    consentTerms: true,
     consentVersionSeen: CONSENT_VERSION,
   });
 
@@ -202,7 +203,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     expect(await db.booking.count()).toBe(before);
   });
 
-  describe("consent (spec 0005, AC-6)", () => {
+  describe("consent (spec 0008, AC-3)", () => {
     /// Counts the rows a successful booking would have created.
     const countRows = async () => ({
       bookings: await db.booking.count(),
@@ -211,28 +212,41 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
 
     it.each([
       [
-        "the box is not ticked",
-        { consentAccepted: false },
-        "consentRequiredError",
+        "the age box is not ticked",
+        { consentAge: false },
+        { consentAge: snippets.consentAgeRequiredError },
+      ],
+      [
+        "the terms box is not ticked",
+        { consentTerms: false },
+        { consentTerms: snippets.consentTermsRequiredError },
+      ],
+      [
+        "neither box is ticked",
+        { consentAge: false, consentTerms: false },
+        {
+          consentAge: snippets.consentAgeRequiredError,
+          consentTerms: snippets.consentTermsRequiredError,
+        },
       ],
       [
         "the version is stale",
         { consentVersionSeen: "2020-01-01" },
-        "consentOutdatedError",
+        { consent: snippets.consentOutdatedError },
       ],
       [
         "the version is missing",
         { consentVersionSeen: "" },
-        "consentOutdatedError",
+        { consent: snippets.consentOutdatedError },
       ],
       [
-        "both apply, so the unticked message wins",
-        { consentAccepted: false, consentVersionSeen: "2020-01-01" },
-        "consentRequiredError",
+        "a box is unticked and the version is stale, so the box errors win",
+        { consentTerms: false, consentVersionSeen: "2020-01-01" },
+        { consentTerms: snippets.consentTermsRequiredError },
       ],
     ] as const)(
       "rejects when %s, creating no hold",
-      async (_name, change, message) => {
+      async (_name, change, fieldErrors) => {
         const before = await countRows();
 
         const result = await startBooking(
@@ -242,18 +256,15 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
 
         expect(result).toEqual({
           ok: false,
-          error: {
-            kind: "INVALID_INPUT",
-            fieldErrors: { consent: snippets[message] },
-          },
+          error: { kind: "INVALID_INPUT", fieldErrors },
         });
         expect(await countRows()).toEqual(before);
       },
     );
 
-    it("reports the consent error beside the other field errors", async () => {
+    it("reports the consent errors beside the other field errors", async () => {
       const result = await startBooking(
-        { ...(await form(4)), email: "nope", consentAccepted: false },
+        { ...(await form(4)), email: "nope", consentAge: false },
         deps(),
       );
 
@@ -262,7 +273,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
         error: {
           fieldErrors: {
             email: expect.any(String),
-            consent: snippets.consentRequiredError,
+            consentAge: snippets.consentAgeRequiredError,
           },
         },
       });

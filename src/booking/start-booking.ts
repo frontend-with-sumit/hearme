@@ -27,8 +27,9 @@ export type StartBookingInput = {
   phone?: string;
   note?: string;
   timeZone: string;
-  /// True only when the visitor ticked the "18 or over, accept the terms" box.
-  consentAccepted: boolean;
+  /// True only when the visitor ticked each box (spec 0008, AC-3).
+  consentAge: boolean;
+  consentTerms: boolean;
   /// The consent version the form was rendered with, to detect stale terms.
   consentVersionSeen: string;
 };
@@ -57,14 +58,23 @@ const inputSchema = z.object({
     .transform((value) => canonicalTimeZone(value) ?? IST_ZONE),
 });
 
-/// The consent error to show, if any (spec 0005, AC-6). A box left unticked wins
-/// over a stale version, because the visitor must tick it again either way.
-function consentError(input: StartBookingInput): string | undefined {
-  if (!input.consentAccepted) return snippets.consentRequiredError;
-  if (input.consentVersionSeen !== CONSENT_VERSION) {
-    return snippets.consentOutdatedError;
+/// The consent errors to show, by field (spec 0008, AC-3). Each unticked box has
+/// its own error; a stale version is reported only when both boxes are ticked,
+/// because the visitor must tick them again either way.
+function consentErrors(input: StartBookingInput): Record<string, string> {
+  if (!input.consentAge || !input.consentTerms) {
+    return {
+      ...(input.consentAge
+        ? {}
+        : { consentAge: snippets.consentAgeRequiredError }),
+      ...(input.consentTerms
+        ? {}
+        : { consentTerms: snippets.consentTermsRequiredError }),
+    };
   }
-  return undefined;
+  return input.consentVersionSeen === CONSENT_VERSION
+    ? {}
+    : { consent: snippets.consentOutdatedError };
 }
 
 /// Holds the slot. On success the caller sends the
@@ -75,8 +85,8 @@ export async function startBooking(
   deps: StartBookingDeps,
 ): Promise<Result<{ joinToken: string }, StartBookingError>> {
   const parsed = inputSchema.safeParse(rawInput);
-  const consent = consentError(rawInput);
-  if (!parsed.success || consent) {
+  const consent = consentErrors(rawInput);
+  if (!parsed.success || Object.keys(consent).length > 0) {
     const fieldErrors: Record<string, string> = {
       ...(parsed.success
         ? {}
@@ -89,7 +99,7 @@ export async function startBooking(
               issue.message,
             ]),
           )),
-      ...(consent ? { consent } : {}),
+      ...consent,
     };
     return { ok: false, error: { kind: "INVALID_INPUT", fieldErrors } };
   }

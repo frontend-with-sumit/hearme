@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { snippets } from "@/legal/content/snippets";
 import { startPaymentAction } from "./actions";
 
 /// Razorpay Standard Checkout launcher (spec 0004, AC-5). Opens the modal for
@@ -31,12 +32,6 @@ const primaryColor = (): string =>
   getComputedStyle(document.documentElement)
     .getPropertyValue("--primary")
     .trim() || "currentColor";
-
-// Draft copy, moved into src/legal/content/snippets.ts with the consent version
-// bump in build slice 3 (spec 0008, AC-11).
-const PAY_RETRY_MESSAGE =
-  "We could not start the payment. Your time is still held, so please try again in a moment.";
-const PAY_RETRY_BUTTON = "Try again";
 
 const CHECKOUT_SRC = "https://checkout.razorpay.com/v1/checkout.js";
 
@@ -115,14 +110,16 @@ export function CheckoutLauncher({
         strategy="afterInteractive"
         onReady={() => setReady(true)}
       />
-      {failed ? <Alert tone="warning">{PAY_RETRY_MESSAGE}</Alert> : undefined}
+      {failed ? (
+        <Alert tone="warning">{snippets.payRetryMessage}</Alert>
+      ) : undefined}
       <Button
         size="lg"
         onClick={() => void openCheckout()}
         disabled={!ready}
         loading={open}
       >
-        {failed ? PAY_RETRY_BUTTON : "Complete payment"}
+        {failed ? snippets.payRetryButton : "Complete payment"}
       </Button>
     </>
   );

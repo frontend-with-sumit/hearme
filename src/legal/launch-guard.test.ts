@@ -38,6 +38,7 @@ const check = (
     documents?: LegalDocument[];
     operator?: OperatorDetails;
     helplines?: Helpline[];
+    noteErasureJobRegistered?: boolean;
   } = {},
 ) =>
   legalLaunchBlockers(
@@ -45,9 +46,18 @@ const check = (
     overrides.documents ?? [readyDocument],
     overrides.operator ?? readyOperator,
     overrides.helplines ?? [readyHelpline],
+    overrides.noteErasureJobRegistered ?? true,
   );
 
 describe("legalLaunchBlockers", () => {
+  it("blocks live payments while the 7 day note deletion job is not registered (spec 0008, AC-11)", () => {
+    const result = check(LIVE, { noteErasureJobRegistered: false });
+    expect(result.blockers.map((b) => b.kind)).toEqual([
+      "MISSING_NOTE_ERASURE_JOB",
+    ]);
+    expect(result.blockers[0]?.message).toContain("item 17");
+  });
+
   it("finds nothing to fix when everything is reviewed and filled in", () => {
     expect(check(LIVE)).toEqual({ mode: "live", blockers: [] });
   });
@@ -117,7 +127,13 @@ describe("legalLaunchBlockers", () => {
   });
 
   it("lists every blocker for the shipped draft content", () => {
-    const result = legalLaunchBlockers(LIVE, DOCUMENTS, OPERATOR, HELPLINES);
+    const result = legalLaunchBlockers(
+      LIVE,
+      DOCUMENTS,
+      OPERATOR,
+      HELPLINES,
+      false,
+    );
     const kinds = result.blockers.map((b) => b.kind);
     expect(kinds.filter((k) => k === "UNREVIEWED_DOCUMENT")).toHaveLength(4);
     expect(kinds.filter((k) => k === "PLACEHOLDER_OPERATOR")).toHaveLength(4);
@@ -127,7 +143,8 @@ describe("legalLaunchBlockers", () => {
 });
 
 describe("enforceLaunchGuard", () => {
-  const draft = () => legalLaunchBlockers(LIVE, DOCUMENTS, OPERATOR, HELPLINES);
+  const draft = () =>
+    legalLaunchBlockers(LIVE, DOCUMENTS, OPERATOR, HELPLINES, false);
 
   it("stops a live build, naming every blocker", () => {
     const result = draft();

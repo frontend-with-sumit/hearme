@@ -182,17 +182,19 @@ test("the sitemap lists no draft document and robots points at it", async ({
   expect(robots).toMatch(/Sitemap: .*\/sitemap\.xml/);
 });
 
-test.describe("the consent box on /book", () => {
-  const MESSAGE = "Please confirm you are 18 or over and accept the terms.";
+test.describe("the consent boxes on /book", () => {
+  const AGE_MESSAGE = "Please confirm you are 18 or over.";
+  const TERMS_MESSAGE =
+    "Please confirm you have read and understood the terms.";
 
   test("opens the two documents in a new tab", async ({ page }) => {
     await openBookingForm(page);
 
     for (const [name, href] of [
-      ["Service terms", "/terms"],
-      ["Privacy notice", "/privacy"],
+      ["service terms", "/terms"],
+      ["privacy notice", "/privacy"],
     ] as const) {
-      const link = page.getByRole("link", { name: new RegExp(name) });
+      const link = page.getByRole("link", { name: new RegExp(name, "i") });
       await expect(link).toHaveAttribute("href", href);
       await expect(link).toHaveAttribute("target", "_blank");
       await expect(link).toContainText("(opens in a new tab)");
@@ -203,19 +205,21 @@ test.describe("the consent box on /book", () => {
     page,
   }) => {
     await openBookingForm(page);
-    await expect(page.getByRole("checkbox")).not.toBeChecked();
+    await expect(page.getByRole("checkbox").first()).not.toBeChecked();
+    await expect(page.getByRole("checkbox").last()).not.toBeChecked();
 
     await page.getByLabel("Preferred name").fill("Asha");
     await page.getByLabel("Email").fill("asha@example.com");
     await page.getByRole("button", { name: "Continue to payment" }).click();
 
-    await expect(
-      page.getByRole("alert").filter({ hasText: MESSAGE }),
-    ).toBeVisible();
-    await expect(page.getByRole("checkbox")).toHaveAttribute(
-      "aria-invalid",
-      "true",
-    );
+    for (const message of [AGE_MESSAGE, TERMS_MESSAGE]) {
+      await expect(
+        page.getByRole("alert").filter({ hasText: message }),
+      ).toBeVisible();
+    }
+    for (const box of await page.getByRole("checkbox").all()) {
+      await expect(box).toHaveAttribute("aria-invalid", "true");
+    }
     await expect(page).toHaveURL(/\/book\?step=details&session=/);
     // The visitor does not have to start again.
     await expect(page.getByLabel("Preferred name")).toHaveValue("Asha");
@@ -228,7 +232,8 @@ test.describe("the consent box on /book", () => {
     await openBookingForm(page);
     await page.getByLabel("Preferred name").fill("Asha");
     await page.getByLabel("Email").fill("asha@example.com");
-    await page.getByRole("checkbox").click();
+    await page.getByRole("checkbox").first().click();
+    await page.getByRole("checkbox").last().click();
     // A stale version makes the server say no, without creating anything.
     await page.evaluate(() => {
       const field = document.querySelector<HTMLInputElement>(
@@ -239,6 +244,7 @@ test.describe("the consent box on /book", () => {
     await page.getByRole("button", { name: "Continue to payment" }).click();
 
     await expect(page.getByText("Our terms were updated")).toBeVisible();
-    await expect(page.getByRole("checkbox")).toBeChecked();
+    await expect(page.getByRole("checkbox").first()).toBeChecked();
+    await expect(page.getByRole("checkbox").last()).toBeChecked();
   });
 });
