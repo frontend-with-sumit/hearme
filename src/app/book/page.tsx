@@ -161,8 +161,11 @@ export async function generateMetadata({
   searchParams,
 }: PageProps<"/book">): Promise<Metadata> {
   await connection();
-  const { view, step } = await resolveScreen(searchParams);
-  const base = pageTitle(view, step);
+  const { view, step, paidJoinToken } = await resolveScreen(searchParams);
+  const base =
+    view.kind === "details" && paidJoinToken
+      ? snippets.paidBookingHeading
+      : pageTitle(view, step);
   return { title: `${base} · ${TITLE_SUFFIX}` };
 }
 
@@ -302,6 +305,24 @@ async function BookContent({
     return <CalmMessage>{snippets.bookingClosed}</CalmMessage>;
   }
 
+  // A hold that was paid or confirmed meanwhile is not editable: show its status
+  // page link instead of a form (spec 0008, AC-6). This comes before the time
+  // check, because the paid booking's own time is taken by definition, and a
+  // visitor who goes Back from the pay page must not see "no longer available".
+  if (view.kind === "details" && paidJoinToken) {
+    return (
+      <div className={centred}>
+        <h1 className="text-heading-1 font-serif">
+          {snippets.paidBookingHeading}
+        </h1>
+        <Button asChild size="lg">
+          <a href={`/booking/${paidJoinToken}`}>{snippets.paidBookingLink}</a>
+        </Button>
+        <CrisisNotice />
+      </div>
+    );
+  }
+
   if ((view.kind === "time" || view.kind === "details") && step) {
     const session = view.session;
     if (step.kind === "notOpen") {
@@ -319,23 +340,6 @@ async function BookContent({
       );
     }
     if (step.kind === "details") {
-      // A hold that was paid or confirmed meanwhile is not editable: show its
-      // status page link instead of a form (spec 0008, AC-6).
-      if (paidJoinToken) {
-        return (
-          <div className={centred}>
-            <h1 className="text-heading-1 font-serif">
-              {snippets.paidBookingHeading}
-            </h1>
-            <Button asChild size="lg">
-              <a href={`/booking/${paidJoinToken}`}>
-                {snippets.paidBookingLink}
-              </a>
-            </Button>
-            <CrisisNotice />
-          </div>
-        );
-      }
       return (
         <StepThree
           step={step}

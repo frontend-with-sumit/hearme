@@ -242,6 +242,54 @@ describe("/book steps 2 and 3", () => {
     );
   });
 
+  it("shows the paid booking link and title for a paid hold even when its own time is taken (spec 0008, AC-6)", async () => {
+    const slot = "2026-12-22T04:30:00.000Z"; // Tuesday 10:00 IST
+    const token = "00000000-0000-4000-8000-0000000000aa";
+    const address = params({
+      step: "details",
+      slot,
+      tz: "Asia/Kolkata",
+      hold: token,
+    });
+    // Each render reads the availability first, which sees the confirmed
+    // booking holding that very time, then looks the hold up: the same booking.
+    const paidReads = () => {
+      queryRaw.mockResolvedValueOnce([
+        {
+          startsAt: new Date(slot),
+          blockedStart: new Date("2026-12-22T04:22:30Z"),
+          blockedEnd: new Date("2026-12-22T05:37:30Z"),
+          status: "CONFIRMED",
+          holdExpiresAt: null,
+        },
+      ]);
+      queryRaw.mockResolvedValueOnce([
+        {
+          id: "00000000-0000-4000-8000-0000000000bb",
+          joinToken: token,
+          status: "CONFIRMED",
+          holdExpiresAt: null,
+          sessionTypeId: SIXTY,
+          startsAt: new Date(slot),
+          paid: true,
+        },
+      ]);
+    };
+
+    paidReads();
+    const html = await renderBook(address);
+    expect(html).toContain(snippets.paidBookingHeading);
+    expect(html).toContain(`href="/booking/${token}"`);
+    expect(html).not.toContain(snippets.slotGoneAlert);
+    expect(html).not.toContain('name="slotStart"');
+
+    paidReads();
+    const meta = await generateMetadata({
+      searchParams: Promise.resolve(address),
+    } as never);
+    expect(String(meta.title)).toBe(`${snippets.paidBookingHeading} · HearMe`);
+  });
+
   it("falls back to step 2 with the right alert when step 3 has no usable time (AC-5, AC-7)", async () => {
     const none = await renderBook(params({ step: "details" }));
     expect(none).toContain(snippets.chooseTimeAlert);
