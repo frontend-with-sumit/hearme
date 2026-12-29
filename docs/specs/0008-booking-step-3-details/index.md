@@ -1,7 +1,7 @@
 # 0008. Booking step 3: your details
 
 **Date**: 2026-12-28
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 
@@ -185,6 +185,7 @@ Ordered as Tracer Bullet slices (the project's approach): first a thin real thre
 - [ ] Known gap in **AC-9**: without scripts, a failed post does not show its errors or the kept values. On Next 16.4.6 a server action's result is not rendered into the page HTML when the page is rendered per request (a static page does it); the e2e check for it is `test.fixme` in `e2e/book-step-three.spec.ts`. A valid post without scripts still reaches the pay page. To close it, post to a static page by giving `useActionState` a `permalink` and have that page render the form from the action's result, or retest after a Next upgrade.
 - [ ] AC-5 wording (owned by `/architect`): the build leaves the visitor's editable own hold out of availability for any time and session, on step 2, step 3 and the action (the review found the "same session and start" rule left a nearby time looking taken). Reword AC-5 to say so.
 - [ ] AC-7 is met by a `noscript` message on the pay page, which now renders as one document (`instant = false`) instead of a "Loading…" fallback.
+- [ ] Open at close out (2026-12-29): the inline "service terms" and "privacy notice" links in the second consent label are 38px and 17px tall, under the 44px target of AC-12; decide whether inline links in a sentence are exempt (WCAG 2.2 target size has an inline exception) or get padding. Not run at close out: the Figma compare at 375px, a real screen reader pass, opening the pay page twice against real Razorpay test keys, and the Upstash removal check on a scratch preview.
 - [ ] Confirm during build that the Next.js docs in `node_modules/next/dist/docs/` agree with how server actions, `headers()` and progressive enhancement are used here (`AGENTS.md` warns this version differs from older ones).
 
 ## References

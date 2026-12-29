@@ -249,10 +249,11 @@ export function BookingForm({
               name="note"
               showCount
               countLimit={NOTE_MAX}
+              aria-describedby="details-note-warning"
               defaultValue={values?.note}
             />
           </Field>
-          <Alert tone="warning">
+          <Alert tone="warning" id="details-note-warning">
             <p>{snippets.noteWarning}</p>
           </Alert>
         </div>

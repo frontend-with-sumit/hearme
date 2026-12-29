@@ -13,7 +13,7 @@ Known gap, not a step to pass: without scripts a failed post does not show its e
 - [ ] Compare step 3 with Figma frame `4:233` at 375px, light and dark → heading, pill, fields, help text, the amber note warning, the counter, two 22px boxes and a 54px "Continue to payment" button match → AC-1
 - [x] Check the page at 375px and 1280px, light and dark → no horizontal scroll, nothing cut off, the amber warning text is readable → AC-12
 - [ ] Press Tab through the page → focus order is name, email, phone link, note, both boxes, button; every control shows a visible focus ring; Space on the phone link opens it and shows a phone field; each target is at least 44px tall → AC-12
-- [ ] Screen reader or the accessibility tree → name and email read as "Required", the note as "Optional", help text is announced with its field, and the boxes are real checkboxes → AC-2, AC-12
+- [x] Screen reader or the accessibility tree → name and email read as "Required", the note as "Optional", help text is announced with its field, and the boxes are real checkboxes → AC-2, AC-12
 - [x] Press the button with everything empty → a red message "Please check the highlighted fields." takes focus and links to the first problem; each field shows its own error; both boxes are marked invalid → AC-2, AC-3, AC-12
 - [x] Type a bad email and a bad phone (for example `12`), tick nothing, submit → each error shows, and the name, email and phone you typed are still filled in → AC-2, AC-9
 - [x] Type 281 characters in the note → the counter reads "281 / 280" and shows as over; type an emoji and see it count as one character; near 20 characters from the limit the counter is announced → AC-2, AC-12
@@ -35,8 +35,8 @@ Known gap, not a step to pass: without scripts a failed post does not show its e
 - [x] `pnpm typecheck && pnpm lint` → both pass → AC-13
 - [x] `pnpm exec vitest run` without a database → all pass, including `consent-history.test.ts`, `word-rule.test.ts`, `launch-guard.test.ts`, `summary-line.test.ts`, `details-input.test.ts` and the rate limiter tests → AC-3, AC-8, AC-11, AC-13
 - [x] `TEST_DATABASE_URL=<local postgres> pnpm exec vitest run` → all pass, including `start-booking.integration.test.ts` (update in place, expired hold, different time, unknown token, caps), `start-payment.integration.test.ts` and `confirm-flow.integration.test.ts` → AC-4, AC-5, AC-6, AC-7, AC-8, AC-13
-- [ ] Change one word in `src/legal/content/snippets.ts` without a new version, run `pnpm exec vitest run src/legal` → `consent-history.test.ts` fails and prints the version and fingerprint line to add; undo → AC-3, AC-11
-- [ ] `pnpm migrate:diff` against a migrated database → "No difference detected", exit 0 → AC-4
+- [x] Change one word in `src/legal/content/snippets.ts` without a new version, run `pnpm exec vitest run src/legal` → `consent-history.test.ts` fails and prints the version and fingerprint line to add; undo → AC-3, AC-11
+- [x] `pnpm migrate:diff` against a migrated database → "No difference detected", exit 0 → AC-4
 - [x] `RAZORPAY_KEY_ID=rzp_live_x pnpm build` → fails at `prebuild`, and the blockers include the note erasure job (item 17); with `rzp_test_` keys it warns and builds → AC-11
 - [x] `pnpm build` then `pnpm test:e2e` with the database seeded → `e2e/book-step-three.spec.ts` passes with one skipped test (the known gap), and `legal.spec.ts`, `book-step-one.spec.ts`, `book-step-two.spec.ts` pass → AC-9, AC-12, AC-13
 - [x] `pnpm privacy:check "<the name>" "<the email>" "<the phone digits>" "<a few words from the note>"` after a real submit → "Privacy scan passed: no plaintext found in any table" → AC-10
@@ -47,17 +47,17 @@ Known gap, not a step to pass: without scripts a failed post does not show its e
 
 ## Preview deployment
 
-- [ ] Open the Vercel preview of this branch `/book` → it loads (200) with the two headers above → AC-10
+- [x] Open the Vercel preview of this branch `/book` → it loads (200) with the two headers above → AC-10
 - [ ] Remove `KV_REST_API_URL` from a scratch preview and redeploy → the build or boot fails loudly naming the missing value, then restore it → AC-8
 - [ ] Do not submit a booking on the preview with the real Razorpay test keys.
 
 ## Value sourcing (one step per row of the spec's table)
 
 - [ ] The time and length on the pill → change `slot` or `session` in the address and see the pill follow them
-- [ ] The IST line → change `tz` and see the extra line appear and disappear
+- [x] The IST line → change `tz` and see the extra line appear and disappear
 - [x] A closed time → set `slot` to a time that is not open and see step 2 with the "no longer available" message
 - [x] The consent version → `psql` `Booking.consentVersion` equals `CONSENT_VERSION` after a submit; the browser bundle does not contain the legal text
-- [ ] The hold token field → with `hold=<token>` in the address the form carries a hidden `holdToken`; with a bad value it does not
-- [ ] The cleaned phone → submit `+91 98765-43210` and decrypt it (test helper) to `+919876543210`
-- [ ] The rate limit key → a different `x-forwarded-for` gets its own allowance; no header locally shares the key `unknown`
-- [ ] The hold caps → the counts come from `HELD` bookings with an unexpired hold; an expired hold stops counting
+- [x] The hold token field → with `hold=<token>` in the address the form carries a hidden `holdToken`; with a bad value it does not
+- [x] The cleaned phone → submit `+91 98765-43210` and decrypt it (test helper) to `+919876543210`
+- [x] The rate limit key → a different `x-forwarded-for` gets its own allowance; no header locally shares the key `unknown`
+- [x] The hold caps → the counts come from `HELD` bookings with an unexpired hold; an expired hold stops counting

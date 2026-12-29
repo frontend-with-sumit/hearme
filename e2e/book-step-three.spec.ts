@@ -61,6 +61,21 @@ test.describe("step 3 with scripts", () => {
     ).toBeEnabled();
   });
 
+  test("links the note warning to the note field for assistive tech", async ({
+    page,
+  }) => {
+    await openBookingForm(page);
+
+    const note = page.getByLabel(/anything you'd like her to know/i);
+    await expect(note).toHaveAttribute(
+      "aria-describedby",
+      /details-note-warning/,
+    );
+    await expect(page.locator("#details-note-warning")).toContainText(
+      /passwords, bank or card details/,
+    );
+  });
+
   test("answers cache and referrer headers for the privacy rules", async ({
     page,
   }) => {
