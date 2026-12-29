@@ -59,7 +59,7 @@ test("picks a day and a time, and lands on step 3 with that time fixed", async (
   await expect(page.locator('input[name="slotStart"]')).toHaveValue(
     value ?? "never",
   );
-  await expect(page.getByText("Your time", { exact: true })).toBeVisible();
+  await expect(page.getByText(/· \d+ min/)).toBeVisible();
   await expect(page.locator('input[name="timeZone"]')).not.toHaveValue("");
   // The Back link returns to step 2 with the time kept.
   await page.getByRole("link", { name: "Back" }).click();
