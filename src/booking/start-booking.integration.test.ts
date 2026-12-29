@@ -161,10 +161,21 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
   });
 
   describe("update in place (spec 0008, AC-5, AC-6)", () => {
+    /// The same open time for the same index every time. Plain `form(n)` looks the
+    /// n th open time up again, and a hold already made shifts that list by one,
+    /// so a second `form(n)` would name a different time than the first.
+    const starts = new Map<number, string>();
+    const formAt = async (index: number) => {
+      const base = await form(index);
+      const kept = starts.get(index) ?? base.slotStart;
+      starts.set(index, kept);
+      return { ...base, slotStart: kept };
+    };
+
     /// Holds a time with a fixed email and returns the booking row.
     const holdAt = async (index: number, email: string) => {
       const result = await startBooking(
-        { ...(await form(index)), email },
+        { ...(await formAt(index)), email },
         deps(),
       );
       if (!result.ok) throw new Error("hold failed");
@@ -184,7 +195,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
 
       const again = await startBooking(
         {
-          ...(await form(30)),
+          ...(await formAt(30)),
           email,
           preferredName: "Meera",
           phone: "+91 98765 43210",
@@ -214,7 +225,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     it("sets a removed phone and note back to nothing", async () => {
       const email = uniqueEmail();
       const first = await startBooking(
-        { ...(await form(31)), email, phone: "1234567", note: "hi" },
+        { ...(await formAt(31)), email, phone: "1234567", note: "hi" },
         deps(),
       );
       if (!first.ok) throw new Error("hold failed");
@@ -224,7 +235,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
       bookingIds.push(row.id);
 
       await startBooking(
-        { ...(await form(31)), email, holdToken: row.joinToken },
+        { ...(await formAt(31)), email, holdToken: row.joinToken },
         deps(),
       );
 
@@ -240,11 +251,12 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
       const old = await holdAt(32, email);
       await db.booking.update({
         where: { id: old.id },
-        data: { holdExpiresAt: new Date(now.getTime() - 60_000) },
+        // In the real past: the database clears stale holds by its own clock.
+        data: { holdExpiresAt: new Date(Date.now() - 60_000) },
       });
 
       const again = await startBooking(
-        { ...(await form(32)), email, holdToken: old.joinToken },
+        { ...(await formAt(32)), email, holdToken: old.joinToken },
         deps(),
       );
 
@@ -263,7 +275,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
       const old = await holdAt(33, email);
 
       const moved = await startBooking(
-        { ...(await form(34)), email, holdToken: old.joinToken },
+        { ...(await formAt(34)), email, holdToken: old.joinToken },
         deps(),
       );
 
@@ -285,7 +297,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
     it("ignores a token that is not a known booking", async () => {
       const result = await startBooking(
         {
-          ...(await form(35)),
+          ...(await formAt(35)),
           holdToken: "00000000-0000-4000-8000-000000000001",
         },
         deps(),
@@ -309,7 +321,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
       const before = await db.booking.count();
 
       const result = await startBooking(
-        { ...(await form(36)), email, holdToken: paid.joinToken },
+        { ...(await formAt(36)), email, holdToken: paid.joinToken },
         deps(),
       );
 
@@ -331,7 +343,7 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
       };
 
       const again = await startBooking(
-        { ...(await form(37)), email, holdToken: first.joinToken },
+        { ...(await formAt(37)), email, holdToken: first.joinToken },
         real,
       );
 

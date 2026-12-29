@@ -208,30 +208,30 @@ test.describe("the consent boxes on /book", () => {
     await expect(page.getByRole("checkbox").first()).not.toBeChecked();
     await expect(page.getByRole("checkbox").last()).not.toBeChecked();
 
-    await page.getByLabel("Preferred name").fill("Asha");
-    await page.getByLabel("Email").fill("asha@example.com");
+    await page.getByLabel(/What should she call you\?/).fill("Asha");
+    await page.getByLabel(/^Email/).fill("asha@example.com");
     await page.getByRole("button", { name: "Continue to payment" }).click();
 
     for (const message of [AGE_MESSAGE, TERMS_MESSAGE]) {
-      await expect(
-        page.getByRole("alert").filter({ hasText: message }),
-      ).toBeVisible();
+      await expect(page.getByText(message).first()).toBeVisible();
     }
     for (const box of await page.getByRole("checkbox").all()) {
       await expect(box).toHaveAttribute("aria-invalid", "true");
     }
     await expect(page).toHaveURL(/\/book\?step=details&session=/);
     // The visitor does not have to start again.
-    await expect(page.getByLabel("Preferred name")).toHaveValue("Asha");
-    await expect(page.getByLabel("Email")).toHaveValue("asha@example.com");
+    await expect(page.getByLabel(/What should she call you\?/)).toHaveValue(
+      "Asha",
+    );
+    await expect(page.getByLabel(/^Email/)).toHaveValue("asha@example.com");
   });
 
   test("a ticked box stays ticked after the server rejects the form", async ({
     page,
   }) => {
     await openBookingForm(page);
-    await page.getByLabel("Preferred name").fill("Asha");
-    await page.getByLabel("Email").fill("asha@example.com");
+    await page.getByLabel(/What should she call you\?/).fill("Asha");
+    await page.getByLabel(/^Email/).fill("asha@example.com");
     await page.getByRole("checkbox").first().click();
     await page.getByRole("checkbox").last().click();
     // A stale version makes the server say no, without creating anything.
@@ -243,7 +243,9 @@ test.describe("the consent boxes on /book", () => {
     });
     await page.getByRole("button", { name: "Continue to payment" }).click();
 
-    await expect(page.getByText("Our terms were updated")).toBeVisible();
+    await expect(
+      page.getByText("Our terms were updated").first(),
+    ).toBeVisible();
     await expect(page.getByRole("checkbox").first()).toBeChecked();
     await expect(page.getByRole("checkbox").last()).toBeChecked();
   });

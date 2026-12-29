@@ -63,12 +63,13 @@ describe.skipIf(!url)("booking/confirmed steps on real Postgres", () => {
     const now = new Date(
       Date.UTC(2100, 0, 1) + Math.floor(Math.random() * 3000) * 86_400_000,
     );
+    const email = uniqueEmail();
     const started = await startBooking(
       {
         sessionTypeId: sessionTypeId30,
         slotStart: (await openStart(db, now, 30, 0)).toISOString(),
         preferredName: "Asha Verma",
-        email: uniqueEmail(),
+        email,
         timeZone: "Asia/Kolkata",
         consentAge: true,
         consentTerms: true,
@@ -82,7 +83,7 @@ describe.skipIf(!url)("booking/confirmed steps on real Postgres", () => {
       data: { status: "CONFIRMED", holdExpiresAt: null },
     });
     bookingIds.push(booking.id);
-    return booking;
+    return { ...booking, plainEmail: email };
   }
 
   const calendarOk = (): CalendarProvider => ({
@@ -139,7 +140,7 @@ describe.skipIf(!url)("booking/confirmed steps on real Postgres", () => {
     const key = `CONFIRMATION:${booking.id}:0`;
     expect(email.send).toHaveBeenCalledWith(
       expect.objectContaining({
-        to: "asha@example.com",
+        to: booking.plainEmail,
         from: "from@hearme.test",
         text: expect.stringContaining("https://meet.google.com/abc"),
       }),
