@@ -68,7 +68,7 @@ describe("content fingerprint", () => {
   it("covers the words a visitor reads, the numbers and the draft flag", () => {
     const text = canonicalContent();
     expect(text).toContain("Service terms");
-    expect(text).toContain("I am 18 or over");
+    expect(text).toContain("I'm 18 or over.");
     expect(text).toContain('"REFUND_WINDOW_HOURS":24');
     expect(text).toContain('"reviewed":false');
     expect(text).toContain('"lastUpdated":"2026-12-20"');

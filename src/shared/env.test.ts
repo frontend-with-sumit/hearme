@@ -32,6 +32,11 @@ const TRACKED_KEYS = [
   ...Object.keys(SPEC_0004_ENV),
   "VERCEL_AUTOMATION_BYPASS_SECRET",
   "E2E_EMAIL_RECIPIENT",
+  "UPSTASH_REDIS_REST_URL",
+  "UPSTASH_REDIS_REST_TOKEN",
+  "KV_REST_API_URL",
+  "KV_REST_API_TOKEN",
+  "VERCEL_ENV",
 ];
 
 function clearTrackedEnv() {
@@ -194,5 +199,71 @@ describe("getEnv", () => {
     expect(env.razorpayWebhookSecret).toBe("whsec");
     expect(env.vercelAutomationBypassSecret).toBeUndefined();
     expect(env.e2eEmailRecipient).toBeUndefined();
+  });
+});
+
+/// The rate limit store settings (spec 0008, AC-8).
+describe("getEnv rate limit store", () => {
+  beforeEach(() => {
+    clearTrackedEnv();
+    setValidEnv();
+  });
+  afterEach(() => {
+    process.env = { ...ORIGINAL_ENV };
+  });
+
+  it("has no store locally, so the in memory limiter is used", async () => {
+    const { getEnv } = await importFreshEnv();
+
+    expect(getEnv().upstash).toBeUndefined();
+    expect(getEnv().onVercel).toBe(false);
+  });
+
+  it("reads the Upstash names", async () => {
+    process.env.UPSTASH_REDIS_REST_URL = "https://u.example";
+    process.env.UPSTASH_REDIS_REST_TOKEN = "tok";
+    const { getEnv } = await importFreshEnv();
+
+    expect(getEnv().upstash).toEqual({
+      url: "https://u.example",
+      token: "tok",
+    });
+  });
+
+  it("maps the Marketplace KV names to the same value", async () => {
+    process.env.KV_REST_API_URL = "https://kv.example";
+    process.env.KV_REST_API_TOKEN = "kvtok";
+    const { getEnv } = await importFreshEnv();
+
+    expect(getEnv().upstash).toEqual({
+      url: "https://kv.example",
+      token: "kvtok",
+    });
+  });
+
+  it.each(["preview", "production"])(
+    "fails loudly on Vercel %s without a store",
+    async (vercelEnv) => {
+      process.env.VERCEL_ENV = vercelEnv;
+      const { getEnv } = await importFreshEnv();
+
+      expect(() => getEnv()).toThrow(/UPSTASH_REDIS_REST_URL/);
+    },
+  );
+
+  it("boots on Vercel preview with the store set, and flags it as deployed", async () => {
+    process.env.VERCEL_ENV = "preview";
+    process.env.KV_REST_API_URL = "https://kv.example";
+    process.env.KV_REST_API_TOKEN = "kvtok";
+    const { getEnv } = await importFreshEnv();
+
+    expect(getEnv().onVercel).toBe(true);
+  });
+
+  it("does not require a store for Vercel development", async () => {
+    process.env.VERCEL_ENV = "development";
+    const { getEnv } = await importFreshEnv();
+
+    expect(getEnv().onVercel).toBe(false);
   });
 });

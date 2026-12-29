@@ -23,6 +23,8 @@ async function main() {
   const { getEnv } = await import("../src/shared/env");
   const { DOCUMENTS, HELPLINES, OPERATOR } =
     await import("../src/legal/content");
+  const { NOTE_ERASURE_JOB_REGISTERED } =
+    await import("../src/legal/retention-jobs");
   const { enforceLaunchGuard, legalLaunchBlockers } =
     await import("../src/legal/launch-guard");
 
@@ -31,6 +33,7 @@ async function main() {
     DOCUMENTS,
     OPERATOR,
     HELPLINES,
+    NOTE_ERASURE_JOB_REGISTERED,
   );
   enforceLaunchGuard(check, "build", (message, blockers) => {
     console.warn(`warning: ${message}`);

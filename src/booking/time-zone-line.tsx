@@ -7,14 +7,16 @@ import { timeZoneList } from "./time-zone";
 
 /// The zone line under the times (spec 0007, AC-4): the zone's name, and a native
 /// `<details>` "Change" holding a select of every zone and an Update button that
-/// submits with GET. It works without scripts. Changing zone keeps `session` and
+/// submits with GET. It works without scripts. Changing zone keeps `session` (and `hold`) and
 /// drops `month`, `date` and `slot`.
 export function TimeZoneLine({
   sessionId,
+  hold,
   zone,
   label,
 }: {
   sessionId: string;
+  hold: string | undefined;
   zone: string;
   /// "India Standard Time (IST)" or "Eastern Standard Time (UTC−05:00)".
   label: string;
@@ -35,6 +37,7 @@ export function TimeZoneLine({
       >
         <input type="hidden" name="step" value="time" />
         <input type="hidden" name="session" value={sessionId} />
+        {hold ? <input type="hidden" name="hold" value={hold} /> : undefined}
         <label className="sr-only" htmlFor="zone-select">
           {snippets.zoneSelectLabel}
         </label>

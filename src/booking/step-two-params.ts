@@ -1,4 +1,5 @@
 import { isRealIstDate } from "./availability-settings";
+import { parseHoldToken } from "./own-hold";
 import { canonicalTimeZone } from "./time-zone";
 
 /// Reads and checks the step 2 address values (spec 0007, AC-5). Anything
@@ -16,6 +17,8 @@ export type StepTwoParams = {
   /// can say "no longer available" for a bad or stale one.
   slotGiven: boolean;
   tz: string | undefined;
+  /// The visitor's own hold token, when the address carries one shaped like a token.
+  hold: string | undefined;
 };
 
 const first = (value: string | string[] | undefined): string | undefined =>
@@ -42,5 +45,6 @@ export function parseStepTwoParams(params: RawParams): StepTwoParams {
     slot: parseSlot(rawSlot),
     slotGiven: rawSlot !== undefined && rawSlot !== "",
     tz: tz === undefined || tz === "" ? undefined : canonicalTimeZone(tz),
+    hold: parseHoldToken(params.hold),
   };
 }

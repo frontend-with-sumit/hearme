@@ -11,7 +11,8 @@ export type LaunchBlocker = {
     | "PLACEHOLDER_IN_DOCUMENT"
     | "PLACEHOLDER_OPERATOR"
     | "PLACEHOLDER_HELPLINE"
-    | "UNVERIFIED_HELPLINE";
+    | "UNVERIFIED_HELPLINE"
+    | "MISSING_NOTE_ERASURE_JOB";
   /// A plain sentence that names exactly what to fix.
   message: string;
 };
@@ -31,6 +32,7 @@ export function legalLaunchBlockers(
   documents: readonly LegalDocument[],
   operator: OperatorDetails,
   helplines: readonly Helpline[],
+  noteErasureJobRegistered: boolean,
 ): LaunchCheck {
   const blockers: LaunchBlocker[] = [];
 
@@ -80,6 +82,15 @@ export function legalLaunchBlockers(
       });
     }
   });
+
+  // Step 3 promises the note is deleted 7 days after the session (spec 0008).
+  if (!noteErasureJobRegistered) {
+    blockers.push({
+      kind: "MISSING_NOTE_ERASURE_JOB",
+      message:
+        'The booking form says a note is "Deleted 7 days after your session", but the job that deletes it is not registered yet (item 17).',
+    });
+  }
 
   return {
     mode: razorpayKeyId.startsWith("rzp_live_") ? "live" : "test",

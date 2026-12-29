@@ -4,10 +4,13 @@ import { useRouter } from "next/navigation";
 import Script from "next/script";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { snippets } from "@/legal/content/snippets";
+import { startPaymentAction } from "./actions";
 
 /// Razorpay Standard Checkout launcher (spec 0004, AC-5). Opens the modal for
-/// the server created Order with a `timeout` equal to the seconds left on the
+/// the Order (created on arrival when there is none yet, spec 0008 AC-7) with a `timeout` equal to the seconds left on the
 /// hold, so the modal cannot outlive the hold. The success callback only
 /// navigates to ?paid=1: it never confirms anything, the webhook does.
 
@@ -34,7 +37,8 @@ const CHECKOUT_SRC = "https://checkout.razorpay.com/v1/checkout.js";
 
 export type CheckoutLauncherProps = {
   joinToken: string;
-  orderId: string;
+  /// The existing order, or undefined when the pay page must create it first.
+  orderId: string | undefined;
   keyId: string;
   /// ISO time the hold ends; the modal timeout is computed from it on click.
   holdExpiresAt: string;
@@ -52,9 +56,10 @@ export function CheckoutLauncher({
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
   const autoOpened = useRef(false);
 
-  const openCheckout = useCallback(() => {
+  const openCheckout = useCallback(async () => {
     const Razorpay = (window as unknown as { Razorpay?: RazorpayConstructor })
       .Razorpay;
     const secondsLeft = Math.floor(
@@ -66,9 +71,24 @@ export function CheckoutLauncher({
       return;
     }
     setOpen(true);
+    setFailed(false);
+    // The order is created here the first time, then reused (spec 0008, AC-7).
+    // A rejected call (network failure, server crash) is treated like a refusal.
+    const order = orderId
+      ? orderId
+      : await startPaymentAction(joinToken)
+          .then((result) => (result.ok ? result.value.orderId : undefined))
+          .catch(() => undefined);
+    if (!order) {
+      setOpen(false);
+      setFailed(true);
+      // A hold that ended meanwhile shows its status; otherwise offer a retry.
+      router.refresh();
+      return;
+    }
     new Razorpay({
       key: keyId,
-      order_id: orderId,
+      order_id: order,
       name: "HearMe",
       timeout: secondsLeft,
       theme: { color: primaryColor() },
@@ -80,7 +100,7 @@ export function CheckoutLauncher({
   useEffect(() => {
     if (ready && autoOpen && !autoOpened.current) {
       autoOpened.current = true;
-      openCheckout();
+      void openCheckout();
     }
   }, [ready, autoOpen, openCheckout]);
 
@@ -91,8 +111,16 @@ export function CheckoutLauncher({
         strategy="afterInteractive"
         onReady={() => setReady(true)}
       />
-      <Button size="lg" onClick={openCheckout} disabled={!ready} loading={open}>
-        Complete payment
+      {failed ? (
+        <Alert tone="warning">{snippets.payRetryMessage}</Alert>
+      ) : undefined}
+      <Button
+        size="lg"
+        onClick={() => void openCheckout()}
+        disabled={!ready}
+        loading={open}
+      >
+        {failed ? snippets.payRetryButton : "Complete payment"}
       </Button>
     </>
   );

@@ -21,7 +21,10 @@ const settings: AvailabilitySettings = {
 const now = new Date("2026-12-21T02:30:00Z"); // Monday 08:00 IST
 const SESSION = "3d4c2d65-9f03-4f39-a31d-91c8c082db69";
 
-function render(params: Record<string, string>): string {
+function render(
+  params: Record<string, string>,
+  hold: string | undefined = undefined,
+): string {
   const view = resolveStepView({
     params,
     step: "time",
@@ -38,6 +41,7 @@ function render(params: Record<string, string>): string {
       durationMinutes: 60,
       headline: "When suits you?",
       crisis: createElement("p", undefined, "crisis notice"),
+      hold,
     }),
   );
 }
@@ -45,6 +49,25 @@ function render(params: Record<string, string>): string {
 /// The first tag matching a pattern, so attributes can be checked in any order.
 const tag = (html: string, pattern: RegExp): string =>
   html.match(pattern)?.[0] ?? "";
+
+const HOLD = "00000000-0000-4000-8000-000000000001";
+
+describe("DatePicker hold carry through (spec 0008, AC-1)", () => {
+  it("keeps the hold on every link and in both forms when the address has one", () => {
+    const html = render({ tz: "Asia/Kolkata" }, HOLD);
+    expect(html).toContain(`name="hold" value="${HOLD}"`);
+    for (const href of html.match(/href="\/book\?[^"]*"/g) ?? []) {
+      expect(href).toContain(`hold=${HOLD}`);
+    }
+    expect(
+      html.match(new RegExp(`name="hold" value="${HOLD}"`, "g")),
+    ).toHaveLength(2);
+  });
+
+  it("adds no hold anywhere when the address has none", () => {
+    expect(render({})).not.toContain("hold");
+  });
+});
 
 describe("DatePicker markup", () => {
   it("has one h1, the month name and a native radio group named by the day heading", () => {

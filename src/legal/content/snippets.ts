@@ -75,17 +75,60 @@ export const snippets = {
   /// Introduces the Terms link in the confirmation email.
   termsLinkIntro: "Service terms:",
 
-  /// The consent checkbox on /book (AC-5, AC-6).
-  consentLabel:
-    "I am 18 or over, and I accept the Service terms and Privacy notice",
-  consentReadIntro: "Read before you accept:",
-  consentTermsLink: "Service terms",
-  consentPrivacyLink: "Privacy notice",
+  /// The two consent boxes on step 3 (spec 0008, AC-3). Figma wording, draft
+  /// copy until a person reviews it.
+  consentAgeLabel: "I'm 18 or over.",
+  consentTermsLabel:
+    "I understand this is a supportive conversation, not therapy, diagnosis, or medical, legal, financial or emergency help, and that any decisions are my own. I've read the {terms} and {privacy}.",
+  consentTermsLink: "service terms",
+  consentPrivacyLink: "privacy notice",
   opensInNewTab: "(opens in a new tab)",
-  consentRequiredError:
-    "Please confirm you are 18 or over and accept the terms.",
+  consentAgeRequiredError: "Please confirm you are 18 or over.",
+  consentTermsRequiredError:
+    "Please confirm you have read and understood the terms.",
   consentOutdatedError:
     "Our terms were updated. Please read and accept them again.",
+
+  /// Booking step 3, "your details" (spec 0008, AC-1, AC-2, AC-11). Figma
+  /// wording, draft copy. `{tokens}` are filled in at render by `fillTokens`.
+  detailsStepHeading: "Just two things.",
+  detailsSummary: "{when} · {minutes} min",
+  detailsSummaryIst: "{when} IST",
+  nameLabel: "What should she call you?",
+  nameHelp:
+    "A first name or nickname is fine. It doesn't have to be your real name.",
+  nameRequiredError: "Enter the name you would like to be called",
+  nameTooLongError: "Use {max} characters or fewer",
+  emailLabel: "Email",
+  emailHelp:
+    "For your confirmation, Meet link and one reminder. Never shared, no newsletters.",
+  emailInvalidError: "Enter a valid email address",
+  emailTooLongError: "Use {max} characters or fewer",
+  phoneDisclosure: "Add a phone number (optional)",
+  phoneLabel: "Phone number",
+  phoneInvalidError:
+    "Enter a phone number with 7 to 15 digits, like +91 98765 43210",
+  noteLabel:
+    "Is there anything you'd like her to know before the conversation? (Optional)",
+  noteWarning:
+    "A line is plenty. Please don't include passwords, bank or card details, medical records or other highly sensitive information. You can tell her on the call. Deleted 7 days after your session.",
+  noteCounter: "{count} / {max}",
+  noteTooLongError: "Use {max} characters or fewer",
+  requiredWord: "Required",
+  optionalWord: "Optional",
+  detailsErrorSummary: "Please check the highlighted fields.",
+  detailsSubmit: "Continue to payment",
+  rateLimitedError:
+    "We're getting a lot of requests. Please wait a few minutes and try again.",
+  holdLimitError:
+    "We can't hold a time for you right now. Please try again in a few minutes.",
+  changeDetailsLink: "Change your details",
+  paidBookingHeading: "This booking is already paid for.",
+  paidBookingLink: "See your booking",
+  payRetryMessage:
+    "We could not start the payment. Your time is still held, so please try again in a moment.",
+  payRetryButton: "Try again",
+  payNeedsScripts: "Payment needs JavaScript. Please turn it on and reload.",
 
   /// Booking step 1, "choose a session" (spec 0006, AC-8). Figma wording, draft
   /// copy until a person reviews it. Plain strings: `{tokens}` are filled in at
@@ -139,10 +182,6 @@ export const snippets = {
   slotGoneAlert: "That time is no longer available. Please choose another.",
   noTimesOpen:
     "No times are open in the next {days} days. Please check back soon.",
-  /// Placeholder step 3 (spec 0007, AC-7), replaced by item 11.
-  detailsStepHeading: "Your details",
-  chosenTimeLabel: "Your time",
-  chosenTimeInIst: "{time} in India (IST)",
   changeTimeLink: "Change time",
 
   /// The legal pages (AC-2).

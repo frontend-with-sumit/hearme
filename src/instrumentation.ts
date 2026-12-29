@@ -14,9 +14,17 @@ export async function register(): Promise<void> {
     const { DOCUMENTS, HELPLINES, OPERATOR } = await import("./legal/content");
     const { enforceLaunchGuard, legalLaunchBlockers } =
       await import("./legal/launch-guard");
+    const { NOTE_ERASURE_JOB_REGISTERED } =
+      await import("./legal/retention-jobs");
     const { log } = await import("./shared/logger");
     enforceLaunchGuard(
-      legalLaunchBlockers(env.razorpayKeyId, DOCUMENTS, OPERATOR, HELPLINES),
+      legalLaunchBlockers(
+        env.razorpayKeyId,
+        DOCUMENTS,
+        OPERATOR,
+        HELPLINES,
+        NOTE_ERASURE_JOB_REGISTERED,
+      ),
       "start",
       (message, blockers) => log.warn(message, { blockers }),
     );

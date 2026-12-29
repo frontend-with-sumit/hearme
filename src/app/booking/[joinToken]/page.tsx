@@ -1,16 +1,17 @@
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { Suspense } from "react";
 
 import { CheckoutLauncher } from "@/booking/checkout-launcher";
 import { deriveBookingView } from "@/booking/booking-view";
 import type { BookingView } from "@/booking/booking-view";
+import { bookHref } from "@/booking/step-two-view";
 import { StatusRefresher } from "@/booking/status-refresher";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { CrisisNotice } from "@/legal/crisis-notice";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { snippets } from "@/legal/content/snippets";
 import { getDb } from "@/shared/db";
 import { getEnv } from "@/shared/env";
 
@@ -66,6 +67,7 @@ async function Status({
       calendarSyncStatus: true,
       meetLink: true,
       timeZone: true,
+      sessionTypeId: true,
       payments: {
         select: { razorpayOrderId: true },
         orderBy: { createdAt: "desc" },
@@ -125,7 +127,18 @@ async function Status({
         </dl>
       ) : undefined}
 
-      {view.state === "AWAITING_PAYMENT" && orderId && booking.holdExpiresAt ? (
+      {view.state === "AWAITING_PAYMENT" ? (
+        // React does not render the children of a noscript element, so the
+        // markup is passed as a string. The text is a fixed snippet with no
+        // characters that need escaping; keep it that way if the wording changes.
+        <noscript
+          dangerouslySetInnerHTML={{
+            __html: `<p role="alert" class="text-helper bg-warning text-warning-foreground rounded-alert p-3.5">${snippets.payNeedsScripts}</p>`,
+          }}
+        />
+      ) : undefined}
+
+      {view.state === "AWAITING_PAYMENT" && booking.holdExpiresAt ? (
         <CheckoutLauncher
           joinToken={joinToken}
           orderId={orderId}
@@ -133,6 +146,21 @@ async function Status({
           holdExpiresAt={booking.holdExpiresAt.toISOString()}
           autoOpen={query.pay === "1"}
         />
+      ) : undefined}
+
+      {view.state === "AWAITING_PAYMENT" && range ? (
+        <a
+          href={bookHref({
+            step: "details",
+            session: booking.sessionTypeId,
+            slot: range.startsAt.toISOString(),
+            tz: booking.timeZone,
+            hold: joinToken,
+          })}
+          className="touch-target text-primary hover:text-primary-hover inline-flex min-h-11 items-center self-start underline underline-offset-4"
+        >
+          {snippets.changeDetailsLink}
+        </a>
       ) : undefined}
 
       {view.state === "PROCESSING" ? (
@@ -188,14 +216,18 @@ async function Status({
   );
 }
 
+/// Allowed to block (spec 0008, AC-7): the state changes as the webhook lands,
+/// so the page is rendered per request and arrives as one document, not a
+/// fallback plus a streamed piece that a browser with scripts turned off would
+/// never reveal. That is also what lets the "payment needs scripts" message show.
+export const instant = false;
+
 /// The booking status page (spec 0004, AC-13). Public, protected only by the
 /// unguessable join token; shows no name or email and never writes state.
 export default function BookingPage(props: PageProps<"/booking/[joinToken]">) {
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-8 px-6 py-16">
-      <Suspense fallback={<p className="text-muted-foreground">Loading…</p>}>
-        <Status params={props.params} searchParams={props.searchParams} />
-      </Suspense>
+      <Status params={props.params} searchParams={props.searchParams} />
       <CrisisNotice />
     </div>
   );

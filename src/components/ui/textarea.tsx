@@ -6,14 +6,21 @@ import { cn } from "@/lib/utils";
 
 type TextareaProps = ComponentProps<"textarea"> & {
   invalid?: boolean;
-  /** Shows a "54 / 280" counter under the box. Needs `maxLength`. */
+  /** Shows a "54 / 280" counter under the box. Needs `maxLength` or `countLimit`. */
   showCount?: boolean;
+  /**
+   * A limit that is counted and shown but not put on the box as `maxlength`.
+   * A browser's `maxlength` counts UTF-16 units, so it would stop valid emoji
+   * text early; here the count is in Unicode characters and the server decides.
+   */
+  countLimit?: number;
 };
 
 const WARN_AT = 20;
 
 /** Words for the screen reader live region: only at 20 left and at 0. */
 function announcement(remaining: number): string {
+  if (remaining < 0) return `${-remaining} characters over the limit`;
   if (remaining === 0) return "Character limit reached";
   if (remaining === WARN_AT) return `${WARN_AT} characters remaining`;
   return "";
@@ -30,18 +37,21 @@ export function Textarea({
   invalid,
   showCount,
   maxLength,
+  countLimit,
   onChange,
   value,
   defaultValue,
   ...props
 }: TextareaProps) {
   const counterId = useId();
-  const [typed, setTyped] = useState(String(defaultValue ?? "").length);
-  const length = value === undefined ? typed : String(value).length;
-  const counting = showCount && maxLength !== undefined;
+  const characters = (text: string) => Array.from(text).length;
+  const limit = maxLength ?? countLimit;
+  const [typed, setTyped] = useState(characters(String(defaultValue ?? "")));
+  const length = value === undefined ? typed : characters(String(value));
+  const counting = showCount && limit !== undefined;
 
   const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
-    setTyped(event.target.value.length);
+    setTyped(characters(event.target.value));
     onChange?.(event);
   };
 
@@ -70,7 +80,7 @@ export function Textarea({
             data-slot="textarea-count"
             className="text-muted-foreground self-end text-xs"
           >
-            {length} / {maxLength}
+            {length} / {limit}
           </span>
           <span
             id={counterId}
@@ -78,7 +88,7 @@ export function Textarea({
             aria-live="polite"
             className="sr-only"
           >
-            {announcement(maxLength - length)}
+            {announcement(limit - length)}
           </span>
         </>
       ) : undefined}

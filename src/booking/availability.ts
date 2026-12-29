@@ -21,6 +21,8 @@ const GRID_MINUTES = 30;
 /// A booking as the availability read returns it: schedule columns only, never
 /// a name, email or note (AC-10).
 export type BookingSchedule = {
+  /// The booking id, so a visitor's own hold can be left out (spec 0008, AC-5).
+  id?: string;
   /// lower(timeRange): when the session starts, used for `maxPerDay`.
   startsAt: Date;
   /// The stored blockedRange, which already includes the buffer as of hold time.
@@ -154,4 +156,13 @@ export function computeOpenStarts(input: OpenStartsInput): Date[] {
 export function isOpenStart(input: OpenStartsInput, start: Date): boolean {
   const target = start.getTime();
   return computeOpenStarts(input).some((open) => open.getTime() === target);
+}
+
+/// The bookings without one of them, used to leave a visitor's own hold out of
+/// the availability input and the `maxPerDay` count (spec 0008, AC-5).
+export function withoutBooking(
+  bookings: readonly BookingSchedule[],
+  id: string | undefined,
+): BookingSchedule[] {
+  return id === undefined ? [...bookings] : bookings.filter((b) => b.id !== id);
 }

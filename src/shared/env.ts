@@ -34,6 +34,15 @@ const baseSchema = z.object({
   RESEND_FROM_EMAIL: z.string().min(1),
   // Absolute origin used in email links, with no trailing slash.
   APP_BASE_URL: z.url().transform((v) => v.replace(/\/+$/, "")),
+  // Rate limit store (spec 0008, AC-8). The Vercel Marketplace integration
+  // injects the KV_REST_API_* names, so either pair is accepted; the mapping
+  // happens once, in parseEnv below.
+  UPSTASH_REDIS_REST_URL: z.string().min(1).optional(),
+  UPSTASH_REDIS_REST_TOKEN: z.string().min(1).optional(),
+  KV_REST_API_URL: z.string().min(1).optional(),
+  KV_REST_API_TOKEN: z.string().min(1).optional(),
+  // Set by Vercel itself: "production", "preview" or "development".
+  VERCEL_ENV: z.string().optional(),
   // Preview and CI only, so they are optional everywhere else.
   VERCEL_AUTOMATION_BYPASS_SECRET: z.string().min(1).optional(),
   E2E_EMAIL_RECIPIENT: z.string().min(1).optional(),
@@ -84,6 +93,22 @@ function parseEnv(env: NodeJS.ProcessEnv) {
     );
   }
 
+  const upstashUrl = base.UPSTASH_REDIS_REST_URL ?? base.KV_REST_API_URL;
+  const upstashToken = base.UPSTASH_REDIS_REST_TOKEN ?? base.KV_REST_API_TOKEN;
+  const upstash =
+    upstashUrl && upstashToken
+      ? { url: upstashUrl, token: upstashToken }
+      : undefined;
+  const onVercel =
+    base.VERCEL_ENV === "preview" || base.VERCEL_ENV === "production";
+  // Local runs and CI use the in memory limiter; a deployed app must have the
+  // real store or it would fail closed on every booking.
+  if (onVercel && !upstash) {
+    throw new Error(
+      "UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN (or KV_REST_API_URL and KV_REST_API_TOKEN) are required on Vercel preview and production",
+    );
+  }
+
   return {
     databaseUrl: base.DATABASE_URL,
     directUrl: base.DIRECT_URL,
@@ -99,6 +124,8 @@ function parseEnv(env: NodeJS.ProcessEnv) {
     resendApiKey: base.RESEND_API_KEY,
     resendFromEmail: base.RESEND_FROM_EMAIL,
     appBaseUrl: base.APP_BASE_URL,
+    upstash,
+    onVercel,
     vercelAutomationBypassSecret: base.VERCEL_AUTOMATION_BYPASS_SECRET,
     e2eEmailRecipient: base.E2E_EMAIL_RECIPIENT,
     kekKeyring,

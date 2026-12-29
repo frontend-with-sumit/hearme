@@ -14,5 +14,21 @@
   {
     "version": "2026-12-24",
     "fingerprint": "2962b2e0e9dea29f45c8cf3e909ea83bad67e8ed78f15fa5f10d903ec4b7e10c"
+  },
+  {
+    "version": "2026-12-28",
+    "fingerprint": "9d03dabf139c9fe4d180c36e5081b5c9523a8c46b94ac9bd3cd29a5f9ebd9a90"
+  },
+  {
+    "version": "2026-12-28-2",
+    "fingerprint": "5bacf70abe18be85c252c5c20cf97a1e383a851ee04bcf232c21efb4ab0e5621"
+  },
+  {
+    "version": "2026-12-28-3",
+    "fingerprint": "e10d8003fe71b90be3d0d1fa45f599870f02569b9ce1e4cdc47a1ad32937a12c"
+  },
+  {
+    "version": "2026-12-29",
+    "fingerprint": "8ff48376e8e0cbf2116d4cd2577073a10a31ef5e8519b1b01faa88beefca4b3e"
   }
 ]

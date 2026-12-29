@@ -19,7 +19,7 @@ _These are recommendations to keep the build orderly, not requirements. Skip any
 | 6 | Service terms & legal content | Slice 2 | in-progress |
 | 9 | Booking step 1: Session | Slice 2 | done |
 | 10 | Booking step 2: Date & time | Slice 2 | done |
-| 11 | Booking step 3: Details | Slice 2 | in-progress |
+| 11 | Booking step 3: Details | Slice 2 | done |
 | 12 | Booking step 4: Payment | Slice 2 | planned |
 | 14 | Booking confirmed screen | Slice 2 | planned |
 | 13 | Google Calendar & Meet integration | Slice 3 | planned |
@@ -159,18 +159,18 @@ Show only real, open slots computed from her availability settings, buffer, mini
 - [x] Document it: `/document booking step 2 date & time`
 Spec [0007](../specs/0007-booking-step-2-date-time/index.md) · code in `src/booking/`, `src/app/book/`, `src/legal/content/`, `prisma/`, `e2e/`
 
-### 11. Booking step 3: Details · in-progress
+### 11. Booking step 3: Details · done
 Collect preferred name, email, optional phone and note, with the two required consent checkboxes, encrypting what is collected.
 **Done when:** the form validates required fields and both checkboxes, the note enforces the 280 char limit and warning copy, and submitted details are stored through the encrypted envelope, never in plaintext.
 - [x] Design it (spec): `/architect booking step 3 details`
-- [ ] Build it: `/develop booking step 3 details`
-  - [ ] The thin thread: hold only in `startBooking`, `startPaymentAction` and the pay page creating the order (AC-4, 5, 7)
-  - [ ] Phone, note and the two consent boxes: one input schema, encryption, new snippets, consent version bump, launch guard entry (AC-2, 3, 11)
-  - [ ] Abuse guards and update in place: rate limit port with Upstash, database hold caps, own hold excluded, the `hold` link (AC-5, 6, 8)
-  - [ ] The screen and proof: Figma frame, plain form post, accessibility, privacy and Playwright with and without scripts (AC-1, 9, 10, 12, 13)
-- [ ] Verify it: `/check verify booking step 3 details`
+- [x] Build it: `/develop booking step 3 details`
+  - [x] The thin thread: hold only in `startBooking`, `startPaymentAction` and the pay page creating the order (AC-4, 5, 7)
+  - [x] Phone, note and the two consent boxes: one input schema, encryption, new snippets, consent version bump, launch guard entry (AC-2, 3, 11)
+  - [x] Abuse guards and update in place: rate limit port with Upstash, database hold caps, own hold excluded, the `hold` link (AC-5, 6, 8)
+  - [x] The screen and proof: Figma frame, plain form post, accessibility, privacy and Playwright with and without scripts (AC-1, 9, 10, 12, 13)
+- [x] Verify it: `/check verify booking step 3 details`
 - [ ] Test it: `/test booking step 3 details`
-- [ ] Review it (fresh model): `/check review booking step 3 details`
+- [x] Review it (fresh model): `/check review booking step 3 details`
 - [ ] Document it: `/document booking step 3 details`
 Spec [0008](../specs/0008-booking-step-3-details/index.md) · code in `src/booking/`, `src/app/book/`, `src/app/booking/`, `src/shared/`, `src/legal/content/`, `e2e/`
 

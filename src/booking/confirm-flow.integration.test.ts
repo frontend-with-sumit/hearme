@@ -5,11 +5,11 @@ import { CONSENT_VERSION } from "../legal/content";
 import { ensureCancellationPolicy } from "../legal/policy";
 import type { CalendarProvider } from "../shared/calendar/calendar-provider";
 import type { EmailProvider } from "../shared/email/email-provider";
-import type { PaymentProvider } from "../shared/payments/payment-provider";
 import { calendarStep, emailStep } from "./confirm-flow";
 import type { ConfirmDeps } from "./confirm-flow";
 import { ensureOpenHours, openStart } from "./availability-test-support";
 import { ensureSessionTypes } from "./session-types";
+import { noGuards, uniqueEmail } from "./start-booking-test-support";
 import { startBooking } from "./start-booking";
 
 /// Real Postgres tests for the booking/confirmed steps with stubbed adapters
@@ -63,24 +63,19 @@ describe.skipIf(!url)("booking/confirmed steps on real Postgres", () => {
     const now = new Date(
       Date.UTC(2100, 0, 1) + Math.floor(Math.random() * 3000) * 86_400_000,
     );
-    const payments: PaymentProvider = {
-      createOrder: async (i) => ({
-        ok: true,
-        value: { orderId: `order_${i.receipt}` },
-      }),
-      refund: vi.fn(),
-    };
+    const email = uniqueEmail();
     const started = await startBooking(
       {
         sessionTypeId: sessionTypeId30,
         slotStart: (await openStart(db, now, 30, 0)).toISOString(),
         preferredName: "Asha Verma",
-        email: "asha@example.com",
+        email,
         timeZone: "Asia/Kolkata",
-        consentAccepted: true,
+        consentAge: true,
+        consentTerms: true,
         consentVersionSeen: CONSENT_VERSION,
       },
-      { db, payments, now: () => now },
+      { db, ...noGuards, now: () => now },
     );
     if (!started.ok) throw new Error("hold failed");
     const booking = await db.booking.update({
@@ -88,7 +83,7 @@ describe.skipIf(!url)("booking/confirmed steps on real Postgres", () => {
       data: { status: "CONFIRMED", holdExpiresAt: null },
     });
     bookingIds.push(booking.id);
-    return booking;
+    return { ...booking, plainEmail: email };
   }
 
   const calendarOk = (): CalendarProvider => ({
@@ -145,7 +140,7 @@ describe.skipIf(!url)("booking/confirmed steps on real Postgres", () => {
     const key = `CONFIRMATION:${booking.id}:0`;
     expect(email.send).toHaveBeenCalledWith(
       expect.objectContaining({
-        to: "asha@example.com",
+        to: booking.plainEmail,
         from: "from@hearme.test",
         text: expect.stringContaining("https://meet.google.com/abc"),
       }),

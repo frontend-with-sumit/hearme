@@ -2,21 +2,23 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { PrismaClient } from "../generated/prisma/client";
 import { CONSENT_VERSION, snippets } from "../legal/content";
-import { createBookingHold } from "../shared/booking";
+import { createBookingHold, updateHoldDetails } from "../shared/booking";
 import { encryptField, hmacEmail } from "../shared/encryption";
 import { log } from "../shared/logger";
-import type { PaymentProvider } from "../shared/payments/payment-provider";
+import type { RateLimiter } from "../shared/rate-limit/rate-limiter";
 import type { Result } from "../shared/result";
-import { priceIncludingGst } from "./price";
-import { isOpenStart } from "./availability";
+import { detailsFields } from "./details-input";
+import { classifyHold, findHoldRecord, parseHoldToken } from "./own-hold";
+import { holdLimitHit } from "./hold-limits";
+import type { HoldCaps, HoldLimit } from "./hold-limits";
+import { isOpenStart, withoutBooking } from "./availability";
 import { loadAvailability } from "./load-availability";
 import { IST_ZONE, canonicalTimeZone } from "./time-zone";
 
-/// The server side of "submit the /book form" (spec 0004, AC-1 to AC-4): validate,
-/// hold the slot in one insert with the encrypted contact details, create the
-/// Razorpay Order and its Payment row, and free the slot again if the order
-/// cannot be created. Dependencies are passed in so tests can use a fake
-/// payment provider and a real database.
+/// The server side of "submit the /book form" (spec 0008, AC-4): validate and hold
+/// the slot in one insert with the encrypted contact details. It makes no
+/// Razorpay call: the pay page creates the order (see start-payment.ts).
+/// Dependencies are passed in so tests can use a real database.
 
 export type StartBookingInput = {
   /// The session type the visitor chose on step 1 (spec 0006). Only an id: the
@@ -25,11 +27,18 @@ export type StartBookingInput = {
   slotStart: string;
   preferredName: string;
   email: string;
+  /// Optional: empty means nothing is stored (spec 0008, AC-2).
+  phone?: string;
+  note?: string;
   timeZone: string;
-  /// True only when the visitor ticked the "18 or over, accept the terms" box.
-  consentAccepted: boolean;
+  /// True only when the visitor ticked each box (spec 0008, AC-3).
+  consentAge: boolean;
+  consentTerms: boolean;
   /// The consent version the form was rendered with, to detect stale terms.
   consentVersionSeen: string;
+  /// The `joinToken` of the visitor's own hold when they came back to change
+  /// their details (spec 0008, AC-6). Anything that is not a known live hold is ignored.
+  holdToken?: string;
 };
 
 export type StartBookingError =
@@ -37,11 +46,22 @@ export type StartBookingError =
   | { kind: "SLOT_TAKEN" }
   /// Her hours are missing or unusable: a calm "not open" for the visitor (spec 0007, AC-8).
   | { kind: "NOT_OPEN" }
-  | { kind: "PAYMENT_UNAVAILABLE" };
+  /// Too many submits from this address, or the limiter could not answer (spec
+  /// 0008, AC-8): both fail closed with the same calm message.
+  | { kind: "RATE_LIMITED" }
+  /// A live hold already exists for this email, or too many holds in total.
+  | { kind: "HOLD_LIMIT"; cap: HoldLimit }
+  /// The `hold` was paid or confirmed meanwhile: send the visitor to its status page.
+  | { kind: "ALREADY_BOOKED"; joinToken: string };
 
 export type StartBookingDeps = {
   db: PrismaClient;
-  payments: PaymentProvider;
+  limiter: RateLimiter;
+  /// The rate limit key from the request, or undefined when there is no usable
+  /// address on Vercel (then the submit is refused).
+  rateKey: string | undefined;
+  /// Test only: other caps than the real ones. Production passes nothing.
+  holdCaps?: HoldCaps;
   now: () => Date;
 };
 
@@ -51,42 +71,85 @@ const SESSION_ERROR = snippets.sessionUnavailableError;
 const inputSchema = z.object({
   sessionTypeId: z.uuid({ message: SESSION_ERROR }),
   slotStart: z.iso.datetime({ message: "Choose a time" }),
-  preferredName: z
-    .string()
-    .trim()
-    .min(1, "Enter the name you would like to be called")
-    .max(80, "Use 80 characters or fewer"),
-  email: z
-    .string()
-    .trim()
-    .max(254, "Use 254 characters or fewer")
-    .pipe(z.email("Enter a valid email address")),
+  ...detailsFields,
   // A bad zone falls back to IST instead of blocking the booking.
   timeZone: z
     .string()
     .transform((value) => canonicalTimeZone(value) ?? IST_ZONE),
 });
 
-/// The consent error to show, if any (spec 0005, AC-6). A box left unticked wins
-/// over a stale version, because the visitor must tick it again either way.
-function consentError(input: StartBookingInput): string | undefined {
-  if (!input.consentAccepted) return snippets.consentRequiredError;
-  if (input.consentVersionSeen !== CONSENT_VERSION) {
-    return snippets.consentOutdatedError;
+/// The consent errors to show, by field (spec 0008, AC-3). Each unticked box has
+/// its own error; a stale version is reported only when both boxes are ticked,
+/// because the visitor must tick them again either way.
+function consentErrors(input: StartBookingInput): Record<string, string> {
+  if (!input.consentAge || !input.consentTerms) {
+    return {
+      ...(input.consentAge
+        ? {}
+        : { consentAge: snippets.consentAgeRequiredError }),
+      ...(input.consentTerms
+        ? {}
+        : { consentTerms: snippets.consentTermsRequiredError }),
+    };
   }
-  return undefined;
+  return input.consentVersionSeen === CONSENT_VERSION
+    ? {}
+    : { consent: snippets.consentOutdatedError };
 }
 
-/// Holds the slot and creates the payment order. On success the caller sends the
+/// The validated details as encrypted envelopes bound to a booking id, each field
+/// on its own (spec 0008, AC-2, AC-4). An empty phone or note stays undefined.
+function encryptedDetails(
+  input: {
+    preferredName: string;
+    email: string;
+    phone: string | undefined;
+    note: string | undefined;
+  },
+  bookingId: string,
+) {
+  return {
+    clientName: encryptField(input.preferredName, bookingId, "clientName"),
+    clientEmail: encryptField(input.email, bookingId, "clientEmail"),
+    emailLookupHmac: hmacEmail(input.email),
+    clientPhone:
+      input.phone === undefined
+        ? undefined
+        : encryptField(input.phone, bookingId, "clientPhone"),
+    note:
+      input.note === undefined
+        ? undefined
+        : encryptField(input.note, bookingId, "note"),
+  };
+}
+
+/// Whether this submit may go ahead: false when the key is missing, the limit is
+/// reached or the limiter cannot answer. Failures log an error with no personal
+/// data (no address, no key).
+async function checkAllowance(deps: StartBookingDeps): Promise<boolean> {
+  if (deps.rateKey === undefined) {
+    log.error("rate limit refused: no usable client address");
+    return false;
+  }
+  const decision = await deps.limiter.check(deps.rateKey);
+  if (decision.kind === "UNAVAILABLE") {
+    log.error("rate limiter unavailable, failing closed", {
+      reason: decision.reason,
+    });
+  }
+  return decision.kind === "ALLOWED";
+}
+
+/// Holds the slot. On success the caller sends the
 /// visitor to /booking/<joinToken>?pay=1. Consent is checked here, on the server,
-/// before anything is written: no hold, order or payment row exists without it.
+/// before anything is written: no hold exists without it.
 export async function startBooking(
   rawInput: StartBookingInput,
   deps: StartBookingDeps,
 ): Promise<Result<{ joinToken: string }, StartBookingError>> {
   const parsed = inputSchema.safeParse(rawInput);
-  const consent = consentError(rawInput);
-  if (!parsed.success || consent) {
+  const consent = consentErrors(rawInput);
+  if (!parsed.success || Object.keys(consent).length > 0) {
     const fieldErrors: Record<string, string> = {
       ...(parsed.success
         ? {}
@@ -99,13 +162,33 @@ export async function startBooking(
               issue.message,
             ]),
           )),
-      ...(consent ? { consent } : {}),
+      ...consent,
     };
     return { ok: false, error: { kind: "INVALID_INPUT", fieldErrors } };
   }
   const input = parsed.data;
-  const { db, payments } = deps;
+  const { db } = deps;
   const now = deps.now();
+
+  // After validation, so typing mistakes never use up the allowance (AC-8).
+  const allowance = await checkAllowance(deps);
+  if (!allowance) {
+    return { ok: false, error: { kind: "RATE_LIMITED" } };
+  }
+
+  // The visitor's own hold, if the form carried one that is still theirs to change.
+  const holdToken = parseHoldToken(rawInput.holdToken);
+  const holdState = classifyHold(
+    holdToken ? await findHoldRecord(db, holdToken) : undefined,
+    now,
+  );
+  if (holdState?.kind === "PAID") {
+    return {
+      ok: false,
+      error: { kind: "ALREADY_BOOKED", joinToken: holdState.joinToken },
+    };
+  }
+  const own = holdState?.hold;
 
   const sessionType = await db.sessionType.findFirst({
     where: { id: input.sessionTypeId, isBookable: true },
@@ -154,7 +237,8 @@ export async function startBooking(
       now,
       durationMinutes: sessionType.durationMinutes,
       settings: availability.settings.value,
-      bookings: availability.bookings,
+      // Her own hold never makes her own time look taken (AC-5).
+      bookings: withoutBooking(availability.bookings, own?.id),
       busyBlocks: [],
     },
     startsAt,
@@ -162,22 +246,49 @@ export async function startBooking(
   if (!open) {
     return { ok: false, error: { kind: "SLOT_TAKEN" } };
   }
+  const cap = await holdLimitHit(db, {
+    emailLookupHmac: hmacEmail(input.email),
+    now,
+    ownBookingId: own?.id,
+    caps: deps.holdCaps,
+  });
+  if (cap) {
+    return { ok: false, error: { kind: "HOLD_LIMIT", cap } };
+  }
   const endsAt = new Date(
     startsAt.getTime() + sessionType.durationMinutes * 60_000,
   );
 
-  // The amount charged: the same function the step 1 cards use (spec 0006, AC-6).
-  const totalInPaise = priceIncludingGst(
-    sessionType.priceInPaise,
-    sessionType.gstRatePercent,
-  );
+  // Back and submit again: rewrite the same hold in place when it is still for
+  // this session and start (AC-6). If it ended meanwhile this falls through to a new hold.
+  if (
+    own &&
+    own.sessionTypeId === sessionType.id &&
+    own.startsAt.getTime() === startsAt.getTime()
+  ) {
+    const updated = await updateHoldDetails(
+      {
+        bookingId: own.id,
+        sessionTypeId: sessionType.id,
+        startsAt,
+        now,
+        ...encryptedDetails(input, own.id),
+        timeZone: input.timeZone,
+        consentVersion: CONSENT_VERSION,
+      },
+      db,
+    );
+    if (updated) {
+      log.info("booking hold updated", { bookingId: own.id });
+      return { ok: true, value: { joinToken: own.joinToken } };
+    }
+  }
+
   const bookingId = randomUUID();
   const hold = await createBookingHold(
     {
       id: bookingId,
-      clientName: encryptField(input.preferredName, bookingId, "clientName"),
-      clientEmail: encryptField(input.email, bookingId, "clientEmail"),
-      emailLookupHmac: hmacEmail(input.email),
+      ...encryptedDetails(input, bookingId),
       sessionTypeId: sessionType.id,
       cancellationPolicyId: policy.id,
       priceInPaise: sessionType.priceInPaise,
@@ -189,6 +300,8 @@ export async function startBooking(
       holdExpiresAt: new Date(
         now.getTime() + availability.holdLengthMinutes * 60_000,
       ),
+      // Moving to another time: the old hold goes in the same transaction.
+      cancelBookingId: own?.id,
     },
     db,
   );
@@ -199,53 +312,6 @@ export async function startBooking(
     throw new Error("Generated slot has an invalid range");
   }
 
-  const order = await payments.createOrder(
-    {
-      amountInPaise: totalInPaise,
-      currency: "INR",
-      receipt: bookingId,
-    },
-    `order-${bookingId}`,
-  );
-  if (!order.ok) {
-    // Free the slot at once instead of leaving it held for the full hold time.
-    // If even that fails the hold simply expires on its own, so never let it
-    // turn a clean "payment unavailable" answer into a thrown error.
-    await db.booking
-      .update({
-        where: { id: bookingId },
-        data: { status: "CANCELLED", cancelledBy: "SYSTEM", cancelledAt: now },
-      })
-      .catch(() => undefined);
-    log.warn("order creation failed, hold cancelled", {
-      bookingId,
-      kind: order.error.kind,
-      code: order.error.code,
-    });
-    return { ok: false, error: { kind: "PAYMENT_UNAVAILABLE" } };
-  }
-
-  try {
-    await db.payment.create({
-      data: {
-        bookingId,
-        razorpayOrderId: order.value.orderId,
-        amountInPaise: totalInPaise,
-        status: "CREATED",
-        idempotencyKey: `order-${bookingId}`,
-      },
-    });
-  } catch {
-    // The order exists but cannot be paid for: free the slot, like an order failure.
-    await db.booking
-      .update({
-        where: { id: bookingId },
-        data: { status: "CANCELLED", cancelledBy: "SYSTEM", cancelledAt: now },
-      })
-      .catch(() => undefined);
-    log.error("payment row not saved, hold cancelled", { bookingId });
-    return { ok: false, error: { kind: "PAYMENT_UNAVAILABLE" } };
-  }
   log.info("booking held", { bookingId });
   return { ok: true, value: { joinToken: hold.value.joinToken } };
 }

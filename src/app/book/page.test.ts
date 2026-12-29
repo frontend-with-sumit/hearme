@@ -224,7 +224,7 @@ describe("/book steps 2 and 3", () => {
     expect(html).toContain(">12:00 PM<");
   });
 
-  it("goes to the placeholder step 3 for a valid open time, with the time and zone fixed (AC-7)", async () => {
+  it("goes to step 3 for a valid open time, with the time and zone fixed (AC-7)", async () => {
     const slot = "2026-12-22T04:30:00.000Z"; // Tuesday 10:00 IST
 
     const html = await renderBook(
@@ -235,11 +235,112 @@ describe("/book steps 2 and 3", () => {
     expect(html).toContain("3/4");
     expect(html).toContain(`name="slotStart" value="${slot}"`);
     expect(html).toContain('name="timeZone" value="Asia/Kolkata"');
-    expect(html).toContain("Tuesday, 22 December");
+    expect(html).toContain("Tue 22 Dec · 10:00–11:00 AM IST · 60 min");
     expect(html).not.toContain('name="slot"');
     expect(html).toContain(
       `href="/book?step=time&amp;session=${SIXTY}&amp;tz=Asia%2FKolkata&amp;slot=2026-12-22T04%3A30%3A00.000Z"`,
     );
+  });
+
+  it("shows the paid booking link and title for a paid hold even when its own time is taken (spec 0008, AC-6)", async () => {
+    const slot = "2026-12-22T04:30:00.000Z"; // Tuesday 10:00 IST
+    const token = "00000000-0000-4000-8000-0000000000aa";
+    const address = params({
+      step: "details",
+      slot,
+      tz: "Asia/Kolkata",
+      hold: token,
+    });
+    // Each render reads the availability first, which sees the confirmed
+    // booking holding that very time, then looks the hold up: the same booking.
+    const paidReads = () => {
+      queryRaw.mockResolvedValueOnce([
+        {
+          startsAt: new Date(slot),
+          blockedStart: new Date("2026-12-22T04:22:30Z"),
+          blockedEnd: new Date("2026-12-22T05:37:30Z"),
+          status: "CONFIRMED",
+          holdExpiresAt: null,
+        },
+      ]);
+      queryRaw.mockResolvedValueOnce([
+        {
+          id: "00000000-0000-4000-8000-0000000000bb",
+          joinToken: token,
+          status: "CONFIRMED",
+          holdExpiresAt: null,
+          sessionTypeId: SIXTY,
+          startsAt: new Date(slot),
+          paid: true,
+        },
+      ]);
+    };
+
+    paidReads();
+    const html = await renderBook(address);
+    expect(html).toContain(snippets.paidBookingHeading);
+    expect(html).toContain(`href="/booking/${token}"`);
+    expect(html).not.toContain(snippets.slotGoneAlert);
+    expect(html).not.toContain('name="slotStart"');
+
+    paidReads();
+    const meta = await generateMetadata({
+      searchParams: Promise.resolve(address),
+    } as never);
+    expect(String(meta.title)).toBe(`${snippets.paidBookingHeading} · HearMe`);
+  });
+
+  it("leaves the visitor's own hold out of availability for a nearby time, on step 2 and step 3 (spec 0008, AC-5, AC-6)", async () => {
+    const own = "00000000-0000-4000-8000-0000000000cc";
+    const ownId = "00000000-0000-4000-8000-0000000000dd";
+    const held = new Date("2026-12-22T04:30:00Z"); // Tuesday 10:00 IST, 60 min
+    const ownReads = () => {
+      // The availability read sees the visitor's own live hold on 10:00 to 11:00.
+      queryRaw.mockResolvedValueOnce([
+        {
+          id: ownId,
+          startsAt: held,
+          blockedStart: new Date("2026-12-22T04:22:30Z"),
+          blockedEnd: new Date("2026-12-22T05:37:30Z"),
+          status: "HELD",
+          holdExpiresAt: new Date("2026-12-22T04:40:00Z"),
+        },
+      ]);
+      // The hold lookup finds that same editable hold.
+      queryRaw.mockResolvedValueOnce([
+        {
+          id: ownId,
+          joinToken: own,
+          status: "HELD",
+          holdExpiresAt: new Date("2026-12-22T04:40:00Z"),
+          sessionTypeId: SIXTY,
+          startsAt: held,
+          paid: false,
+        },
+      ]);
+    };
+    vi.setSystemTime(new Date("2026-12-22T04:20:00Z"));
+
+    // Step 3 for 10:30 IST overlaps the hold: it shows the form, not the alert.
+    ownReads();
+    const form = await renderBook(
+      params({
+        step: "details",
+        slot: "2026-12-22T05:00:00.000Z",
+        tz: "Asia/Kolkata",
+        hold: own,
+      }),
+    );
+    expect(form).toContain(snippets.detailsStepHeading);
+    expect(form).toContain('name="slotStart" value="2026-12-22T05:00:00.000Z"');
+    expect(form).not.toContain(snippets.slotGoneAlert);
+
+    // Step 2 shows the hold's own time as open too.
+    ownReads();
+    const times = await renderBook(
+      params({ slot: held.toISOString(), tz: "Asia/Kolkata", hold: own }),
+    );
+    expect(times).toContain(">10:00 AM<");
   });
 
   it("falls back to step 2 with the right alert when step 3 has no usable time (AC-5, AC-7)", async () => {

@@ -73,15 +73,18 @@ export function DatePicker({
   durationMinutes,
   headline,
   crisis,
+  hold,
 }: {
   view: TimeView;
   sessionId: string;
   durationMinutes: number;
   headline: string;
   crisis: ReactNode;
+  /// The visitor's own hold token, carried through every link (spec 0008, AC-1).
+  hold: string | undefined;
 }) {
   const tz = view.tzGiven ? view.zone : undefined;
-  const base = { step: "time", session: sessionId, tz };
+  const base = { step: "time", session: sessionId, tz, hold };
   const weekdays = weekdayLetters();
   const invalid = view.alert !== undefined;
 
@@ -96,6 +99,7 @@ export function DatePicker({
         <input type="hidden" name="step" value="details" />
         <input type="hidden" name="session" value={sessionId} />
         {tz ? <input type="hidden" name="tz" value={tz} /> : undefined}
+        {hold ? <input type="hidden" name="hold" value={hold} /> : undefined}
         <input type="hidden" name="month" value={view.month} />
         <input type="hidden" name="date" value={view.date} />
       </form>
@@ -247,6 +251,7 @@ export function DatePicker({
           </fieldset>
           <TimeZoneLine
             sessionId={sessionId}
+            hold={hold}
             zone={view.zone}
             label={view.zoneLabel}
           />
