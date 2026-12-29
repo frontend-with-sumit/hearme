@@ -24,7 +24,7 @@ Known gap, not a step to pass: without scripts a failed post does not show its e
 - [x] Open step 3 with `hold=garbage`, `slot=garbage`, a missing `slot` and a bad `session` → each falls back to step 2 or step 1 with a calm message, never an error page → AC-1, AC-5
 - [x] Submit a time that was just taken by another hold → "That time was just taken. Please choose another." with a link to step 2; nothing is written → AC-5
 - [x] Submit six valid forms from one address inside 10 minutes → the sixth shows "We're getting a lot of requests…" and writes nothing; invalid submits do not count → AC-8
-- [x] Submit a second hold with the same email while the first is live → "You already have a time on hold…" → AC-8
+- [x] Submit a second hold with the same email while the first is live → "We can't hold a time for you right now…" (same message as the total cap) → AC-8
 - [x] Turn scripts off in the browser and submit valid details → you reach `/booking/<token>`; the pay page shows "Loading…" because it needs scripts → AC-9, AC-7
 - [ ] Turn scripts off and submit invalid details → known gap: no errors or kept values show (see the top of this file) → AC-9
 - [x] View source, the Network tab and cookies on step 3 → no third party script, no request to another origin, no cookie set → AC-10

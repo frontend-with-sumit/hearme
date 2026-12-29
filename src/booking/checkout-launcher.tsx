@@ -73,11 +73,12 @@ export function CheckoutLauncher({
     setOpen(true);
     setFailed(false);
     // The order is created here the first time, then reused (spec 0008, AC-7).
+    // A rejected call (network failure, server crash) is treated like a refusal.
     const order = orderId
       ? orderId
-      : await startPaymentAction(joinToken).then((result) =>
-          result.ok ? result.value.orderId : undefined,
-        );
+      : await startPaymentAction(joinToken)
+          .then((result) => (result.ok ? result.value.orderId : undefined))
+          .catch(() => undefined);
     if (!order) {
       setOpen(false);
       setFailed(true);

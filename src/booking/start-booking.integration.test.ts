@@ -418,18 +418,59 @@ describe.skipIf(!url)("startBooking on real Postgres", () => {
       expect(await db.booking.count()).toBe(before);
     });
 
-    it("refuses when the total cap is reached", async () => {
-      const result = await startBooking(await form(16), {
+    it("counts only live holds against the total cap", async () => {
+      const hold = async (index: number) => {
+        const result = await startBooking(await form(index), deps());
+        if (!result.ok) throw new Error("hold failed");
+        const row = await db.booking.findUniqueOrThrow({
+          where: { joinToken: result.value.joinToken },
+        });
+        bookingIds.push(row.id);
+        return row;
+      };
+      // One hold that ran out and one that was cancelled must not count.
+      const ranOut = await hold(16);
+      await db.booking.update({
+        where: { id: ranOut.id },
+        data: { holdExpiresAt: new Date(now.getTime() - 1_000) },
+      });
+      const cancelled = await hold(17);
+      await db.booking.update({
+        where: { id: cancelled.id },
+        data: { status: "CANCELLED" },
+      });
+      await hold(18);
+      const live = await db.booking.count({
+        where: { status: "HELD", holdExpiresAt: { gt: now } },
+      });
+      expect(live).toBeGreaterThanOrEqual(1);
+
+      // At exactly the live count the next hold is refused.
+      const atCap = await startBooking(await form(19), {
         db,
         ...noGuards,
-        holdCaps: { perEmail: 1_000, total: 0 },
+        holdCaps: { perEmail: 1_000, total: live },
         now: () => now,
       });
-
-      expect(result).toEqual({
+      expect(atCap).toEqual({
         ok: false,
         error: { kind: "HOLD_LIMIT", cap: "TOTAL" },
       });
+
+      // One above it the hold goes through, so the two stale rows were not counted.
+      const aboveCap = await startBooking(await form(19), {
+        db,
+        ...noGuards,
+        holdCaps: { perEmail: 1_000, total: live + 1 },
+        now: () => now,
+      });
+      expect(aboveCap.ok).toBe(true);
+      if (aboveCap.ok) {
+        const row = await db.booking.findUniqueOrThrow({
+          where: { joinToken: aboveCap.value.joinToken },
+        });
+        bookingIds.push(row.id);
+      }
     });
   });
 

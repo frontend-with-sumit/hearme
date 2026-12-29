@@ -75,13 +75,9 @@ export async function startBookingAction(
     case "RATE_LIMITED":
       return { message: snippets.rateLimitedError, values };
     case "HOLD_LIMIT":
-      return {
-        message:
-          result.error.cap === "EMAIL"
-            ? snippets.holdLimitEmailError
-            : snippets.holdLimitTotalError,
-        values,
-      };
+      // One neutral message for both caps: a different one for the email cap
+      // would tell anyone whether a given address has a live hold.
+      return { message: snippets.holdLimitError, values };
   }
 }
 

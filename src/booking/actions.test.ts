@@ -122,14 +122,17 @@ describe("startBookingAction", () => {
       message:
         "We're getting a lot of requests. Please wait a few minutes and try again.",
     });
-    expect(await run({ kind: "HOLD_LIMIT", cap: "EMAIL" })).toMatchObject({
+    // Both caps share one message so it never reveals whether an email has a hold.
+    const neutral = {
       message:
-        "You already have a time on hold. Please finish that booking, or try again in a few minutes.",
-    });
-    expect(await run({ kind: "HOLD_LIMIT", cap: "TOTAL" })).toMatchObject({
-      message:
-        "A lot of people are booking right now. Please try again in a few minutes.",
-    });
+        "We can't hold a time for you right now. Please try again in a few minutes.",
+    };
+    expect(await run({ kind: "HOLD_LIMIT", cap: "EMAIL" })).toMatchObject(
+      neutral,
+    );
+    expect(await run({ kind: "HOLD_LIMIT", cap: "TOTAL" })).toMatchObject(
+      neutral,
+    );
   });
 
   it("hands startBooking the limiter and the rate key built from the request", async () => {

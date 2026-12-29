@@ -120,10 +120,8 @@ export const snippets = {
   detailsSubmit: "Continue to payment",
   rateLimitedError:
     "We're getting a lot of requests. Please wait a few minutes and try again.",
-  holdLimitEmailError:
-    "You already have a time on hold. Please finish that booking, or try again in a few minutes.",
-  holdLimitTotalError:
-    "A lot of people are booking right now. Please try again in a few minutes.",
+  holdLimitError:
+    "We can't hold a time for you right now. Please try again in a few minutes.",
   changeDetailsLink: "Change your details",
   paidBookingHeading: "This booking is already paid for.",
   paidBookingLink: "See your booking",
