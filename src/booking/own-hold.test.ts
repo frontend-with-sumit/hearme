@@ -59,14 +59,23 @@ describe("classifyHold", () => {
 describe("ownHoldIdFor", () => {
   const state = classifyHold(record(), NOW);
 
-  it("names the hold only for the same session and the same start", () => {
-    expect(ownHoldIdFor(state, "s1", START)).toBe("b1");
-    expect(ownHoldIdFor(state, "s2", START)).toBeUndefined();
+  it("names an editable hold whatever its session or start", () => {
+    expect(ownHoldIdFor(state)).toBe("b1");
+    expect(ownHoldIdFor(undefined)).toBeUndefined();
+  });
+
+  it("names nothing for a paid, expired or unknown hold", () => {
     expect(
-      ownHoldIdFor(state, "s1", new Date(START.getTime() + 1800_000)),
+      ownHoldIdFor(classifyHold(record({ status: "CONFIRMED" }), NOW)),
     ).toBeUndefined();
-    expect(ownHoldIdFor(state, "s1", undefined)).toBeUndefined();
-    expect(ownHoldIdFor(undefined, "s1", START)).toBeUndefined();
+    expect(
+      ownHoldIdFor(
+        classifyHold(
+          record({ holdExpiresAt: new Date("2030-01-01T09:00:00.000Z") }),
+          NOW,
+        ),
+      ),
+    ).toBeUndefined();
   });
 });
 

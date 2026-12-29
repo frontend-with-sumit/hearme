@@ -211,8 +211,16 @@ test.describe("step 3 without scripts", () => {
 
     await fillValid(page, uniqueEmail());
     await page.getByRole("button", { name: "Continue to payment" }).click();
-    // Only the address: the pay page itself needs scripts to show its content.
     await expect(page).toHaveURL(PAY_PAGE);
+    // The pay page shows, and says payment needs scripts (spec 0008, AC-7).
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Almost there" }),
+    ).toBeVisible();
+    // Playwright's scripts off mode keeps noscript content out of the page, so
+    // the check reads the served markup, where the message sits in a noscript.
+    expect(await page.content()).toMatch(
+      /<noscript>[\s\S]*Payment needs JavaScript\. Please turn it on and reload\.[\s\S]*<\/noscript>/,
+    );
   });
 
   // Known gap (spec 0008, AC-9): without scripts the post runs the server

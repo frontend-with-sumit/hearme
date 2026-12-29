@@ -101,19 +101,13 @@ export function classifyHold(
     : undefined;
 }
 
-/// Whether the visitor's own hold takes the time they are looking at, so it is
-/// left out of availability for this render: editable, same session, same start.
-export function ownHoldIdFor(
-  state: HoldState | undefined,
-  sessionTypeId: string,
-  slot: Date | undefined,
-): string | undefined {
-  return state?.kind === "EDITABLE" &&
-    state.hold.sessionTypeId === sessionTypeId &&
-    slot !== undefined &&
-    state.hold.startsAt.getTime() === slot.getTime()
-    ? state.hold.id
-    : undefined;
+/// The visitor's own editable hold, to leave out of availability on every
+/// render and in the action (spec 0008, AC-5, AC-6). Any time, any session: a
+/// submit either rewrites that hold or cancels it first, so it must never make
+/// a nearby or overlapping time look taken. The page and the action use this one
+/// rule, so they always agree on what is open.
+export function ownHoldIdFor(state: HoldState | undefined): string | undefined {
+  return state?.kind === "EDITABLE" ? state.hold.id : undefined;
 }
 
 /// Per request, so the page and its title read the booking once.

@@ -290,6 +290,59 @@ describe("/book steps 2 and 3", () => {
     expect(String(meta.title)).toBe(`${snippets.paidBookingHeading} · HearMe`);
   });
 
+  it("leaves the visitor's own hold out of availability for a nearby time, on step 2 and step 3 (spec 0008, AC-5, AC-6)", async () => {
+    const own = "00000000-0000-4000-8000-0000000000cc";
+    const ownId = "00000000-0000-4000-8000-0000000000dd";
+    const held = new Date("2026-12-22T04:30:00Z"); // Tuesday 10:00 IST, 60 min
+    const ownReads = () => {
+      // The availability read sees the visitor's own live hold on 10:00 to 11:00.
+      queryRaw.mockResolvedValueOnce([
+        {
+          id: ownId,
+          startsAt: held,
+          blockedStart: new Date("2026-12-22T04:22:30Z"),
+          blockedEnd: new Date("2026-12-22T05:37:30Z"),
+          status: "HELD",
+          holdExpiresAt: new Date("2026-12-22T04:40:00Z"),
+        },
+      ]);
+      // The hold lookup finds that same editable hold.
+      queryRaw.mockResolvedValueOnce([
+        {
+          id: ownId,
+          joinToken: own,
+          status: "HELD",
+          holdExpiresAt: new Date("2026-12-22T04:40:00Z"),
+          sessionTypeId: SIXTY,
+          startsAt: held,
+          paid: false,
+        },
+      ]);
+    };
+    vi.setSystemTime(new Date("2026-12-22T04:20:00Z"));
+
+    // Step 3 for 10:30 IST overlaps the hold: it shows the form, not the alert.
+    ownReads();
+    const form = await renderBook(
+      params({
+        step: "details",
+        slot: "2026-12-22T05:00:00.000Z",
+        tz: "Asia/Kolkata",
+        hold: own,
+      }),
+    );
+    expect(form).toContain(snippets.detailsStepHeading);
+    expect(form).toContain('name="slotStart" value="2026-12-22T05:00:00.000Z"');
+    expect(form).not.toContain(snippets.slotGoneAlert);
+
+    // Step 2 shows the hold's own time as open too.
+    ownReads();
+    const times = await renderBook(
+      params({ slot: held.toISOString(), tz: "Asia/Kolkata", hold: own }),
+    );
+    expect(times).toContain(">10:00 AM<");
+  });
+
   it("falls back to step 2 with the right alert when step 3 has no usable time (AC-5, AC-7)", async () => {
     const none = await renderBook(params({ step: "details" }));
     expect(none).toContain(snippets.chooseTimeAlert);

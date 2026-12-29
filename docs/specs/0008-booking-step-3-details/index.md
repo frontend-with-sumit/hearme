@@ -183,6 +183,8 @@ Ordered as Tracer Bullet slices (the project's approach): first a thin real thre
 - [ ] The cross check noted that failing closed stops all bookings during an Upstash outage; the database hold cap now protects the calendar without Redis, so reconsider fail open for the rate limit once the cap has run in preview.
 - [ ] Razorpay's order create does not enforce the idempotency key (the adapter only writes it into the order notes), so orphan orders are possible; add a cleanup or a reconciliation note to item 12.
 - [ ] Known gap in **AC-9**: without scripts, a failed post does not show its errors or the kept values. On Next 16.4.6 a server action's result is not rendered into the page HTML when the page is rendered per request (a static page does it); the e2e check for it is `test.fixme` in `e2e/book-step-three.spec.ts`. A valid post without scripts still reaches the pay page. To close it, post to a static page by giving `useActionState` a `permalink` and have that page render the form from the action's result, or retest after a Next upgrade.
+- [ ] AC-5 wording (owned by `/architect`): the build leaves the visitor's editable own hold out of availability for any time and session, on step 2, step 3 and the action (the review found the "same session and start" rule left a nearby time looking taken). Reword AC-5 to say so.
+- [ ] AC-7 is met by a `noscript` message on the pay page, which now renders as one document (`instant = false`) instead of a "Loading…" fallback.
 - [ ] Confirm during build that the Next.js docs in `node_modules/next/dist/docs/` agree with how server actions, `headers()` and progressive enhancement are used here (`AGENTS.md` warns this version differs from older ones).
 
 ## References

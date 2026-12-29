@@ -112,10 +112,7 @@ async function resolveScreen(searchParams: Promise<SearchParams>) {
     durationMinutes: view.session.durationMinutes,
     now: loaded.now,
     settings: loaded.settings.ok ? loaded.settings.value : undefined,
-    bookings: withoutBooking(
-      loaded.bookings,
-      ownHoldIdFor(holdState, view.session.id, parsedParams.slot),
-    ),
+    bookings: withoutBooking(loaded.bookings, ownHoldIdFor(holdState)),
   });
   return {
     sessions,

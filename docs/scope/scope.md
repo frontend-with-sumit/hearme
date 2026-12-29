@@ -170,7 +170,7 @@ Collect preferred name, email, optional phone and note, with the two required co
   - [x] The screen and proof: Figma frame, plain form post, accessibility, privacy and Playwright with and without scripts (AC-1, 9, 10, 12, 13)
 - [ ] Verify it: `/check verify booking step 3 details`
 - [ ] Test it: `/test booking step 3 details`
-- [ ] Review it (fresh model): `/check review booking step 3 details`
+- [x] Review it (fresh model): `/check review booking step 3 details`
 - [ ] Document it: `/document booking step 3 details`
 Spec [0008](../specs/0008-booking-step-3-details/index.md) · code in `src/booking/`, `src/app/book/`, `src/app/booking/`, `src/shared/`, `src/legal/content/`, `e2e/`
 
