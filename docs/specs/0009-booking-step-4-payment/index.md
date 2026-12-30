@@ -1,7 +1,7 @@
 # 0009. Booking step 4: the payment screen
 
 **Date**: 2026-12-30
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 

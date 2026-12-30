@@ -179,13 +179,13 @@ Spec [0008](../specs/0008-booking-step-3-details/index.md) · code in `src/booki
 Take payment through Razorpay hosted checkout against a real countdown hold, confirming the booking only on a verified webhook.
 **Done when:** the 10 minute hold is real and expires the slot if unpaid, checkout timeout matches remaining hold time, a booking only reaches CONFIRMED on a verified, deduplicated webhook, and a failed payment or expired hold leaves nothing booked and nothing charged.
 - [x] Design it (spec): `/architect booking step 4 payment`
-- [ ] Build it: `/develop booking step 4 payment`
-  - [ ] The pure pieces and the copy: pay window rules, money lines, new snippets, consent version bump (AC-2, 3, 4, 13)
-  - [ ] The screen on real data: the Figma frame with the summary, the first name in the waiting state only (AC-1, 2, 10, 11)
-  - [ ] Press to pay and the failure path: script and window only on press, row lock, `payment.failed`, script load failure (AC-6, 7, 8)
-  - [ ] The live countdown and the cutoff: database clock number, Pay closes at 60 seconds, in place swap to hold ended (AC-3, 4, 5, 12)
-  - [ ] The other states and the way back: the shell for each state, Back to step 3, resubmit keeps the booking (AC-9)
-  - [ ] The proof: page, launcher and Playwright checks, privacy and accessibility (AC-12, 14)
+- [x] Build it: `/develop booking step 4 payment`
+  - [x] The pure pieces and the copy: pay window rules, money lines, new snippets, consent version bump (AC-2, 3, 4, 13)
+  - [x] The screen on real data: the Figma frame with the summary, the first name in the waiting state only (AC-1, 2, 10, 11)
+  - [x] Press to pay and the failure path: script and window only on press, row lock, `payment.failed`, script load failure (AC-6, 7, 8)
+  - [x] The live countdown and the cutoff: database clock number, Pay closes at 60 seconds, in place swap to hold ended (AC-3, 4, 5, 12)
+  - [x] The other states and the way back: the shell for each state, Back to step 3, resubmit keeps the booking (AC-9)
+  - [x] The proof: page, launcher and Playwright checks, privacy and accessibility (AC-12, 14)
 - [ ] Verify it: `/check verify booking step 4 payment`
 - [ ] Test it: `/test booking step 4 payment`
 - [ ] Review it (fresh model): `/check review booking step 4 payment`

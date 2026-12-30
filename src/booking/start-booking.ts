@@ -141,7 +141,7 @@ async function checkAllowance(deps: StartBookingDeps): Promise<boolean> {
 }
 
 /// Holds the slot. On success the caller sends the
-/// visitor to /booking/<joinToken>?pay=1. Consent is checked here, on the server,
+/// visitor to /booking/<joinToken>. Consent is checked here, on the server,
 /// before anything is written: no hold exists without it.
 export async function startBooking(
   rawInput: StartBookingInput,

@@ -1,17 +1,22 @@
+import { serverPhase } from "./pay-window";
+
 /// Pure mapping from a stored booking to what the status page shows (spec 0004,
 /// AC-13). The page never writes state: it only reads these columns.
 
 export type BookingViewInput = {
   status: "HELD" | "CONFIRMED" | "CANCELLED" | "COMPLETED" | "EXPIRED";
-  holdExpiresAt: Date | undefined;
+  /// Milliseconds left on the hold by the database clock (spec 0009, AC-3, AC-5),
+  /// or undefined when the booking has no hold time.
+  remainingMs: number | undefined;
   calendarSyncStatus: "PENDING" | "SYNCED" | "FAILED";
   /// The `?paid=1` flag set by the checkout success callback.
   paidFlag: boolean;
-  now: Date;
 };
 
 export type BookingView =
   | { state: "AWAITING_PAYMENT"; final: false }
+  /// 60 seconds or fewer left: the Pay button is closed (spec 0009, AC-4).
+  | { state: "PAY_CLOSED"; final: false }
   | { state: "PROCESSING"; final: false }
   | { state: "CONFIRMED"; final: boolean }
   | { state: "NOT_BOOKED"; final: true }
@@ -36,8 +41,19 @@ export function deriveBookingView(input: BookingViewInput): BookingView {
       if (input.paidFlag) {
         return { state: "PROCESSING", final: false };
       }
-      return input.holdExpiresAt && input.holdExpiresAt > input.now
-        ? { state: "AWAITING_PAYMENT", final: false }
-        : { state: "HOLD_ENDED", final: false };
+      // The view follows the time left, never `status`: a hold that ran out
+      // stays HELD until a sweep exists (spec 0009, AC-5).
+      switch (
+        input.remainingMs === undefined
+          ? "ENDED"
+          : serverPhase(input.remainingMs)
+      ) {
+        case "WAITING":
+          return { state: "AWAITING_PAYMENT", final: false };
+        case "PAY_CLOSED":
+          return { state: "PAY_CLOSED", final: false };
+        case "ENDED":
+          return { state: "HOLD_ENDED", final: false };
+      }
   }
 }

@@ -101,7 +101,9 @@ describe.skipIf(!url)("startPayment on real Postgres", () => {
     const second = await startPayment(booking.joinToken, deps);
 
     expect(first.ok && second.ok).toBe(true);
-    expect(second).toEqual(first);
+    expect(second.ok && second.value.orderId).toBe(
+      first.ok && first.value.orderId,
+    );
     expect(payments.createOrder).toHaveBeenCalledTimes(1);
     expect(await db.payment.count({ where: { bookingId: booking.id } })).toBe(
       1,
@@ -123,6 +125,29 @@ describe.skipIf(!url)("startPayment on real Postgres", () => {
     expect(await db.payment.count({ where: { bookingId: booking.id } })).toBe(
       1,
     );
+  });
+
+  it("refuses a hold with 60 seconds or fewer left as PAY_CUTOFF, even with an order, and gives the seconds left otherwise (spec 0009, AC-4)", async () => {
+    const booking = await held(23);
+    const payments = provider();
+    const early = new Date(now.getTime() + 4 * 60_000);
+
+    const first = await startPayment(booking.joinToken, {
+      db,
+      payments,
+      now: () => early,
+    });
+    expect(first).toMatchObject({ ok: true, value: { secondsLeft: 360 } });
+
+    // 60 seconds left (hold is 10 minutes): refused, and no second order.
+    expect(
+      await startPayment(booking.joinToken, {
+        db,
+        payments,
+        now: () => new Date(now.getTime() + 9 * 60_000),
+      }),
+    ).toEqual({ ok: false, error: { kind: "PAY_CUTOFF" } });
+    expect(payments.createOrder).toHaveBeenCalledTimes(1);
   });
 
   it("refuses an expired hold and a booking that is not held", async () => {

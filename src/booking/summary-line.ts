@@ -65,3 +65,24 @@ export function summaryLines(
     ist: zone === IST_ZONE ? undefined : whenIn(slot, minutes, IST_ZONE),
   };
 }
+
+/// The start of a time on one line, as the pay screen's "When" row reads it
+/// (spec 0009, AC-2): "Thu 8 Oct, 4:30 PM IST".
+export function startIn(slot: Date, zone: string): string {
+  return `${dayFormat(zone).format(slot).replace(",", "")}, ${timeFormat(zone).format(slot)} ${zoneAbbreviation(zone, slot)}`;
+}
+
+/// Just the clock time of a moment in one zone, "4:30 PM".
+export function clockIn(moment: Date, zone: string): string {
+  return timeFormat(zone).format(moment);
+}
+
+/// The clock time in 24 hour form, "16:32", for the no script timer card.
+export function clock24In(moment: Date, zone: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(moment);
+}

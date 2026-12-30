@@ -59,7 +59,7 @@ export async function startBookingAction(
     },
   );
   if (result.ok) {
-    redirect(`/booking/${result.value.joinToken}?pay=1`);
+    redirect(`/booking/${result.value.joinToken}`);
   }
   const values = typedValues(formData);
   switch (result.error.kind) {

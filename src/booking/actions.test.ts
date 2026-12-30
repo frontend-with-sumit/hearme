@@ -41,13 +41,13 @@ describe("startBookingAction", () => {
     redirect.mockClear();
   });
 
-  it("sends the visitor to the booking page with the checkout auto open flag on success", async () => {
+  it("sends the visitor to the booking page with no auto open flag on success (spec 0009, AC-6)", async () => {
     startBooking.mockResolvedValue({ ok: true, value: { joinToken: "tok-1" } });
 
     await expect(
       startBookingAction(undefined, formWith({ slotStart: "s" })),
-    ).rejects.toThrow("NEXT_REDIRECT:/booking/tok-1?pay=1");
-    expect(redirect).toHaveBeenCalledWith("/booking/tok-1?pay=1");
+    ).rejects.toThrow("NEXT_REDIRECT:/booking/tok-1");
+    expect(redirect).toHaveBeenCalledWith("/booking/tok-1");
   });
 
   it("reads the form fields as text and treats missing or file values as empty", async () => {
