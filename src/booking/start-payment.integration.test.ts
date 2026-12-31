@@ -172,4 +172,24 @@ describe.skipIf(!url)("startPayment on real Postgres", () => {
     ).toEqual({ ok: false, error: { kind: "NOT_PAYABLE" } });
     expect(payments.createOrder).not.toHaveBeenCalled();
   });
+
+  it("with no test clock, the database clock decides the cutoff and the seconds left (spec 0009, AC-3, AC-4)", async () => {
+    const booking = await held(24);
+    const payments = provider();
+    const moveHold = (seconds: number) =>
+      db.$executeRaw`UPDATE "Booking" SET "holdExpiresAt" = now() + make_interval(secs => ${seconds}) WHERE "id" = ${booking.id}`;
+
+    await moveHold(30);
+    expect(await startPayment(booking.joinToken, { db, payments })).toEqual({
+      ok: false,
+      error: { kind: "PAY_CUTOFF" },
+    });
+    expect(payments.createOrder).not.toHaveBeenCalled();
+
+    await moveHold(300);
+    const open = await startPayment(booking.joinToken, { db, payments });
+    expect(open.ok).toBe(true);
+    expect(open.ok && open.value.secondsLeft).toBeGreaterThanOrEqual(298);
+    expect(open.ok && open.value.secondsLeft).toBeLessThanOrEqual(300);
+  });
 });

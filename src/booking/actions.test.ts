@@ -224,6 +224,14 @@ describe("startPaymentAction", () => {
     expect(startPayment.mock.calls[0][0]).toBe("tok-1");
   });
 
+  it("gives startPayment no clock of its own, so the database clock decides the cutoff (spec 0009, AC-3, AC-4)", async () => {
+    startPayment.mockResolvedValue({ ok: true, value: {} });
+
+    await startPaymentAction("tok-1");
+
+    expect(startPayment.mock.calls[0][1]).not.toHaveProperty("now");
+  });
+
   it("answers NOT_PAYABLE for an empty token without touching the database", async () => {
     expect(await startPaymentAction("")).toEqual({
       ok: false,

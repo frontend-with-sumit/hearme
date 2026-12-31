@@ -66,6 +66,43 @@ const run = (db: PrismaClient, payments: PaymentProvider) =>
   startPayment("tok", { db, payments, now: () => NOW });
 
 describe("startPayment", () => {
+  describe("without a test clock (production, spec 0009, AC-3, AC-4)", () => {
+    // The row's own `holdExpiresAt` says 5 minutes, as if this server's clock were
+    // far behind. Only the database number `remainingMs` may decide.
+    const runOnDatabaseClock = (db: PrismaClient, payments: PaymentProvider) =>
+      startPayment("tok", { db, payments });
+
+    it("refuses at exactly 60 seconds by the database number, whatever holdExpiresAt says", async () => {
+      const { db, tx } = fakeDb(booking({ remainingMs: 60_000 }));
+      const payments = provider();
+
+      expect(await runOnDatabaseClock(db, payments)).toEqual({
+        ok: false,
+        error: { kind: "PAY_CUTOFF" },
+      });
+      expect(payments.createOrder).not.toHaveBeenCalled();
+      expect(tx.payment.create).not.toHaveBeenCalled();
+    });
+
+    it("takes the seconds left from the database number, not holdExpiresAt", async () => {
+      const { db } = fakeDb(booking({ remainingMs: 61_000 }));
+
+      expect(await runOnDatabaseClock(db, provider())).toEqual({
+        ok: true,
+        value: { orderId: "order_b1", amountInPaise: 118000, secondsLeft: 61 },
+      });
+    });
+
+    it("treats a hold the database says has ended as not payable", async () => {
+      const { db } = fakeDb(booking({ remainingMs: -1 }));
+
+      expect(await runOnDatabaseClock(db, provider())).toEqual({
+        ok: false,
+        error: { kind: "NOT_PAYABLE" },
+      });
+    });
+  });
+
   it("creates the order from the price snapshot including GST, once, and returns the seconds left", async () => {
     const { db, tx } = fakeDb(booking());
     const payments = provider();

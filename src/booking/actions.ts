@@ -95,9 +95,10 @@ export async function startPaymentAction(
   if (typeof joinToken !== "string" || joinToken === "") {
     return { ok: false, error: { kind: "NOT_PAYABLE" } };
   }
+  // No clock is passed on purpose: the time left must come from the database
+  // clock inside `startPayment` (spec 0009, AC-3, AC-4), never this server's own.
   return startPayment(joinToken, {
     db: getDb(),
     payments: getPaymentProvider(),
-    now: () => new Date(),
   });
 }
