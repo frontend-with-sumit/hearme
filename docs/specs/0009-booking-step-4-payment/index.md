@@ -147,6 +147,7 @@ Ordered as Tracer Bullet slices (the project's approach). The thin thread throug
 - `CONSENT_VERSION` changes because the new snippets change the legal text fingerprint.
 - The `?pay=1` flag stops meaning anything and the e2e checks that relied on it change.
 - The confirmed view is untouched until item 14.
+- CI and local e2e runs set `PAYMENT_PROVIDER=fake`, so a press of Pay makes an order without calling Razorpay (added after the first CI run, which had only dummy keys). The env module refuses `fake` on Vercel.
 
 ## Follow-up
 

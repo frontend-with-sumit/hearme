@@ -34,6 +34,10 @@ jobs:
       CURRENT_HMAC_KEY_VERSION: v1
       # Dummy provider values (spec 0004, AC-16) so the built app boots; the
       # real ones live only in Vercel and in the preview Playwright job.
+      # The e2e run presses Pay, which makes an order on the server. The fake
+      # provider does that with no call to Razorpay (the env module refuses it
+      # on Vercel).
+      PAYMENT_PROVIDER: fake
       RAZORPAY_KEY_ID: rzp_test_ci_dummy # gitleaks:allow
       RAZORPAY_KEY_SECRET: ci_dummy_secret
       RAZORPAY_WEBHOOK_SECRET: ci_dummy_webhook_secret

@@ -41,6 +41,9 @@ const baseSchema = z.object({
   UPSTASH_REDIS_REST_TOKEN: z.string().min(1).optional(),
   KV_REST_API_URL: z.string().min(1).optional(),
   KV_REST_API_TOKEN: z.string().min(1).optional(),
+  // Which PaymentProvider the app builds. Only local runs and CI use "fake"
+  // (no call to Razorpay); parseEnv refuses it on Vercel.
+  PAYMENT_PROVIDER: z.enum(["razorpay", "fake"]).optional(),
   // Set by Vercel itself: "production", "preview" or "development".
   VERCEL_ENV: z.string().optional(),
   // Preview and CI only, so they are optional everywhere else.
@@ -109,11 +112,20 @@ function parseEnv(env: NodeJS.ProcessEnv) {
     );
   }
 
+  const paymentProvider = base.PAYMENT_PROVIDER ?? "razorpay";
+  // A fake provider confirms nothing real, so a deployed app must never use it.
+  if (paymentProvider === "fake" && onVercel) {
+    throw new Error(
+      "PAYMENT_PROVIDER=fake is only for local runs and CI, never on Vercel",
+    );
+  }
+
   return {
     databaseUrl: base.DATABASE_URL,
     directUrl: base.DIRECT_URL,
     currentKekVersion: base.CURRENT_KEK_VERSION,
     currentHmacKeyVersion: base.CURRENT_HMAC_KEY_VERSION,
+    paymentProvider,
     razorpayKeyId: base.RAZORPAY_KEY_ID,
     razorpayKeySecret: base.RAZORPAY_KEY_SECRET,
     razorpayWebhookSecret: base.RAZORPAY_WEBHOOK_SECRET,

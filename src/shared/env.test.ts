@@ -37,6 +37,7 @@ const TRACKED_KEYS = [
   "KV_REST_API_URL",
   "KV_REST_API_TOKEN",
   "VERCEL_ENV",
+  "PAYMENT_PROVIDER",
 ];
 
 function clearTrackedEnv() {
@@ -265,5 +266,44 @@ describe("getEnv rate limit store", () => {
     const { getEnv } = await importFreshEnv();
 
     expect(getEnv().onVercel).toBe(false);
+  });
+
+  describe("PAYMENT_PROVIDER", () => {
+    it("is razorpay when it is not set", async () => {
+      setValidEnv();
+      const { getEnv } = await importFreshEnv();
+
+      expect(getEnv().paymentProvider).toBe("razorpay");
+    });
+
+    it("accepts fake for a local run or CI", async () => {
+      setValidEnv();
+      process.env.PAYMENT_PROVIDER = "fake";
+      const { getEnv } = await importFreshEnv();
+
+      expect(getEnv().paymentProvider).toBe("fake");
+    });
+
+    it.each(["preview", "production"])(
+      "refuses fake on Vercel %s",
+      async (vercelEnv) => {
+        setValidEnv();
+        process.env.UPSTASH_REDIS_REST_URL = "https://redis.example.com";
+        process.env.UPSTASH_REDIS_REST_TOKEN = "token";
+        process.env.VERCEL_ENV = vercelEnv;
+        process.env.PAYMENT_PROVIDER = "fake";
+        const { getEnv } = await importFreshEnv();
+
+        expect(() => getEnv()).toThrow(/PAYMENT_PROVIDER=fake is only for/);
+      },
+    );
+
+    it("rejects a value that is neither razorpay nor fake", async () => {
+      setValidEnv();
+      process.env.PAYMENT_PROVIDER = "stripe";
+      const { getEnv } = await importFreshEnv();
+
+      expect(() => getEnv()).toThrow();
+    });
   });
 });
