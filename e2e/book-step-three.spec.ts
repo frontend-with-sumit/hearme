@@ -151,11 +151,11 @@ test.describe("step 3 with scripts", () => {
     const firstUrl = page.url();
     expect(firstUrl).not.toContain(encodeURIComponent(email));
     await expect(
-      page.getByRole("heading", { level: 1, name: "Almost there" }),
+      page.getByRole("heading", { level: 1, name: "Last step." }),
     ).toBeVisible();
 
-    // "Change your details" returns to step 3 with the same hold.
-    await page.getByRole("link", { name: "Change your details" }).click();
+    // The Back arrow returns to step 3 with the same hold (spec 0009, AC-9).
+    await page.getByRole("link", { name: "Back" }).click();
     await expect(page).toHaveURL(/step=details/);
     await expect(page).toHaveURL(/hold=/);
     await page.waitForLoadState("networkidle");
@@ -229,7 +229,7 @@ test.describe("step 3 without scripts", () => {
     await expect(page).toHaveURL(PAY_PAGE);
     // The pay page shows, and says payment needs scripts (spec 0008, AC-7).
     await expect(
-      page.getByRole("heading", { level: 1, name: "Almost there" }),
+      page.getByRole("heading", { level: 1, name: "Last step." }),
     ).toBeVisible();
     // Playwright's scripts off mode keeps noscript content out of the page, so
     // the check reads the served markup, where the message sits in a noscript.

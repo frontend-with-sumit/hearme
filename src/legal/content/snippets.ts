@@ -122,13 +122,44 @@ export const snippets = {
     "We're getting a lot of requests. Please wait a few minutes and try again.",
   holdLimitError:
     "We can't hold a time for you right now. Please try again in a few minutes.",
-  changeDetailsLink: "Change your details",
   paidBookingHeading: "This booking is already paid for.",
   paidBookingLink: "See your booking",
   payRetryMessage:
     "We could not start the payment. Your time is still held, so please try again in a moment.",
   payRetryButton: "Try again",
   payNeedsScripts: "Payment needs JavaScript. Please turn it on and reload.",
+
+  /// Booking step 4, "payment" (spec 0009, AC-13). Figma wording, draft copy
+  /// until a person reviews it, including the GST rows. `{tokens}` are filled in
+  /// at render.
+  payStepHeading: "Last step.",
+  payHoldTimer:
+    "We're holding {time} for you for {remaining} more. If you don't finish, it's released and you're not charged.",
+  payHoldTimerSr:
+    "We're holding {time} for you. If you don't finish, it's released and you're not charged.",
+  payHoldTimerStatic:
+    "We're holding {time} for you until {until} IST. If you don't finish, it's released and you're not charged.",
+  paySessionRow: "Session",
+  payWhenRow: "When",
+  payForRow: "For",
+  payPriceRow: "Price",
+  payGstRow: "GST ({rate}%)",
+  payTotalRow: "Total",
+  paySecureNote:
+    "You'll pay on Razorpay's secure checkout: UPI, card or netbanking. Your payment details go straight to them. We never see or store them.",
+  payButton: "Pay {amount}",
+  payButtonLoading: "Opening payment",
+  payRefundLine: "Full refund if you cancel {hours} hours or more before.",
+  payClosedMessage: "There isn't enough time left to pay safely.",
+  payPickAnotherTime: "Pick another time",
+  payScriptFailed:
+    "Payment couldn't load. Check your connection and try again.",
+  payFailedMessage:
+    "That payment didn't go through. You can try again before the time runs out.",
+  payAnnounceTwoMinutes: "About 2 minutes left to pay.",
+  payAnnounceCutoff:
+    "1 minute left. There isn't enough time left to pay safely.",
+  payAnnounceEnded: "The hold has ended.",
 
   /// Booking step 1, "choose a session" (spec 0006, AC-8). Figma wording, draft
   /// copy until a person reviews it. Plain strings: `{tokens}` are filled in at

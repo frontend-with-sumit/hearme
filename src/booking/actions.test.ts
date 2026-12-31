@@ -41,13 +41,13 @@ describe("startBookingAction", () => {
     redirect.mockClear();
   });
 
-  it("sends the visitor to the booking page with the checkout auto open flag on success", async () => {
+  it("sends the visitor to the booking page with no auto open flag on success (spec 0009, AC-6)", async () => {
     startBooking.mockResolvedValue({ ok: true, value: { joinToken: "tok-1" } });
 
     await expect(
       startBookingAction(undefined, formWith({ slotStart: "s" })),
-    ).rejects.toThrow("NEXT_REDIRECT:/booking/tok-1?pay=1");
-    expect(redirect).toHaveBeenCalledWith("/booking/tok-1?pay=1");
+    ).rejects.toThrow("NEXT_REDIRECT:/booking/tok-1");
+    expect(redirect).toHaveBeenCalledWith("/booking/tok-1");
   });
 
   it("reads the form fields as text and treats missing or file values as empty", async () => {
@@ -222,6 +222,14 @@ describe("startPaymentAction", () => {
 
     expect(await startPaymentAction("tok-1")).toEqual(answer);
     expect(startPayment.mock.calls[0][0]).toBe("tok-1");
+  });
+
+  it("gives startPayment no clock of its own, so the database clock decides the cutoff (spec 0009, AC-3, AC-4)", async () => {
+    startPayment.mockResolvedValue({ ok: true, value: {} });
+
+    await startPaymentAction("tok-1");
+
+    expect(startPayment.mock.calls[0][1]).not.toHaveProperty("now");
   });
 
   it("answers NOT_PAYABLE for an empty token without touching the database", async () => {

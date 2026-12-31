@@ -1,6 +1,7 @@
 import Razorpay from "razorpay";
 import { getEnv } from "../env";
 import { providerErrorFromStatus } from "../provider-error";
+import { createFakeProvider } from "./fake";
 import type { ProviderError } from "../provider-error";
 import type { Result } from "../result";
 import type {
@@ -125,16 +126,21 @@ export function createRazorpayProvider(
 
 let cached: PaymentProvider | undefined;
 
-/// The app's PaymentProvider, built once from RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.
+/// The app's PaymentProvider, built once: Razorpay from RAZORPAY_KEY_ID and
+/// RAZORPAY_KEY_SECRET, or the fake one when PAYMENT_PROVIDER=fake (CI and local
+/// runs only; the env module refuses it on Vercel).
 export function getPaymentProvider(): PaymentProvider {
   if (!cached) {
     const env = getEnv();
-    cached = createRazorpayProvider(
-      new Razorpay({
-        key_id: env.razorpayKeyId,
-        key_secret: env.razorpayKeySecret,
-      }) as unknown as RazorpayClient,
-    );
+    cached =
+      env.paymentProvider === "fake"
+        ? createFakeProvider()
+        : createRazorpayProvider(
+            new Razorpay({
+              key_id: env.razorpayKeyId,
+              key_secret: env.razorpayKeySecret,
+            }) as unknown as RazorpayClient,
+          );
   }
   return cached;
 }
