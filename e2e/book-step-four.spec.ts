@@ -215,6 +215,11 @@ test.describe("step 4 with scripts", () => {
     ).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: /^Pay/ })).toHaveCount(0);
     await expect(page.getByText("Asha", { exact: true })).toHaveCount(0);
+    // The end is announced to a screen reader: the status region has to survive
+    // the swap, or the text is never read out (AC-12).
+    await expect(
+      page.locator('[role="status"]', { hasText: /^The hold has ended\.$/ }),
+    ).toHaveCount(1);
   });
 
   test("a first load with the hold already inside the cutoff or past zero (AC-5)", async ({

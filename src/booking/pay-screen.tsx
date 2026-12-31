@@ -209,9 +209,20 @@ export function PayScreen(props: PayScreenProps) {
     checkout.open();
   }, [joinToken, keyId, router, take]);
 
+  // One polite region, first in every view. It stays the same element when the
+  // screen swaps to the ended view at zero, so a screen reader reads "The hold
+  // has ended." (AC-12). A region that is mounted together with its text is
+  // often not announced, which is why it must not live inside a view that goes.
+  const liveRegion = (
+    <p role="status" className="sr-only">
+      {announcement ? ANNOUNCEMENTS[announcement] : ""}
+    </p>
+  );
+
   if (phase === "ENDED") {
     return (
       <>
+        {liveRegion}
         {props.endedView}
         <StatusRefresher giveUpMessage={props.endedGiveUp} />
       </>
@@ -221,6 +232,7 @@ export function PayScreen(props: PayScreenProps) {
   const closed = phase === "PAY_CLOSED";
   return (
     <>
+      {liveRegion}
       <div className="flex flex-1 flex-col gap-5 px-5 pt-1.5">
         <h1 className="text-heading-1 font-serif text-[2rem] leading-[1.1]">
           {snippets.payStepHeading}
@@ -258,9 +270,6 @@ export function PayScreen(props: PayScreenProps) {
         {props.children}
       </div>
       <div className="mt-auto flex flex-col gap-2.5 px-5 pt-3.5 pb-6">
-        <p role="status" className="sr-only">
-          {announcement ? ANNOUNCEMENTS[announcement] : ""}
-        </p>
         <div role="status" className="flex flex-col gap-2.5 empty:hidden">
           {closed ? (
             <Alert tone="warning">
