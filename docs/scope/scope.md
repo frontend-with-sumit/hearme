@@ -189,7 +189,7 @@ Take payment through Razorpay hosted checkout against a real countdown hold, con
 - [x] Verify it: `/check verify booking step 4 payment` (manual checks skipped, see verify.md)
 - [x] Test it: `/test booking step 4 payment`
 - [x] Review it (fresh model): `/check review booking step 4 payment`
-- [ ] Document it: `/document booking step 4 payment`
+- [x] Document it: `/document booking step 4 payment`
 Spec [0009](../specs/0009-booking-step-4-payment/index.md) · code in `src/booking/`, `src/app/booking/`, `src/legal/content/`, `e2e/`
 
 ### 14. Booking confirmed screen · needs a decision
