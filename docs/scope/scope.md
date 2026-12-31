@@ -186,9 +186,9 @@ Take payment through Razorpay hosted checkout against a real countdown hold, con
   - [x] The live countdown and the cutoff: database clock number, Pay closes at 60 seconds, in place swap to hold ended (AC-3, 4, 5, 12)
   - [x] The other states and the way back: the shell for each state, Back to step 3, resubmit keeps the booking (AC-9)
   - [x] The proof: page, launcher and Playwright checks, privacy and accessibility (AC-12, 14)
-- [ ] Verify it: `/check verify booking step 4 payment`
-- [ ] Test it: `/test booking step 4 payment`
-- [ ] Review it (fresh model): `/check review booking step 4 payment`
+- [x] Verify it: `/check verify booking step 4 payment` (manual checks skipped, see verify.md)
+- [x] Test it: `/test booking step 4 payment`
+- [x] Review it (fresh model): `/check review booking step 4 payment`
 - [ ] Document it: `/document booking step 4 payment`
 Spec [0009](../specs/0009-booking-step-4-payment/index.md) · code in `src/booking/`, `src/app/booking/`, `src/legal/content/`, `e2e/`
 
